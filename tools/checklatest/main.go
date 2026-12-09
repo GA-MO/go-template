@@ -401,9 +401,11 @@ func render(now time.Time, rows []row) string {
 func action(now time.Time, r row) string {
 	var parts []string
 	if r.pulled {
-		parts = append(parts, "the version in use is retracted by its maintainer, move off it")
+		parts = append(parts, "retracted by its maintainer")
 	}
 	switch {
+	case r.pulled && r.latest.version == r.current:
+		parts = append(parts, "nothing newer exists, downgrade to an earlier release")
 	case r.latest.version == r.current:
 		parts = append(parts, "up to date")
 	case r.pick.version != r.current:

@@ -42,7 +42,8 @@ func TestActionHoldsYoungReleases(t *testing.T) {
 		{"old enough", row{current: "v1.0.0", latest: release{"v1.1.0", now.Add(-8 * day)}, pick: release{"v1.1.0", now.Add(-8 * day)}}, "update to v1.1.0"},
 		{"too young", row{current: "v1.0.0", latest: release{"v1.1.0", now.Add(-2 * day)}, pick: release{version: "v1.0.0"}}, "wait: v1.1.0 is 2 days old, update after 2026-12-15"},
 		{"older one eligible", row{current: "v1.0.0", latest: release{"v1.2.0", now.Add(-1 * day)}, pick: release{"v1.1.0", now.Add(-9 * day)}}, "update to v1.1.0; v1.2.0 after 2026-12-16"},
-		{"retracted in use", row{current: "v1.5.0", latest: release{"v1.5.0", now.Add(-30 * day)}, pick: release{version: "v1.5.0"}, pulled: true}, "retracted by its maintainer"},
+		{"retracted with nothing newer", row{current: "v1.5.0", latest: release{"v1.5.0", now.Add(-30 * day)}, pick: release{version: "v1.5.0"}, pulled: true}, "retracted by its maintainer; nothing newer exists, downgrade to an earlier release"},
+		{"retracted with a fix", row{current: "v1.5.0", latest: release{"v1.5.1", now.Add(-9 * day)}, pick: release{"v1.5.1", now.Add(-9 * day)}, pulled: true}, "retracted by its maintainer; update to v1.5.1"},
 		{"young major", row{current: "v3.0.0", latest: release{"v3.0.0", now}, pick: release{version: "v3.0.0"}, major: &major{path: "m/v4", latest: release{"v4.1.0", now}, oldest: release{"v4.0.0", now.Add(-3 * day)}}}, "v4.0.0 eligible 2026-12-14"},
 	}
 	for _, tc := range cases {
