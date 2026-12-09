@@ -1,0 +1,63 @@
+version: "2"
+
+run:
+  timeout: 5m
+
+linters:
+  default: standard
+  enable:
+    - bodyclose
+    - depguard
+    - errorlint
+    - gocritic
+    - misspell
+    - noctx
+    - nolintlint
+    - revive
+    - sloglint
+    - unconvert
+    - usestdlibvars
+  settings:
+    depguard:
+      rules:
+        huma-stays-in-http:
+          files:
+            - $all
+            - "!**/internal/http/**"
+          deny:
+            - pkg: github.com/danielgtaylor/huma
+              desc: >-
+                Huma belongs in internal/http only. Keep this package framework-free:
+                return plain types and errors here (for example note.ErrNotFound),
+                then add the route and map errors to huma.ErrorXXX in internal/http.
+                See .claude/skills/add-feature/SKILL.md.
+        features-do-not-import-http:
+          files:
+            - "**/internal/**"
+            - "!**/internal/http/**"
+            - "!**/internal/app/**"
+          deny:
+            - pkg: github.com/GA-MO/go-template/internal/http
+              desc: >-
+                internal/http calls features, never the other way round.
+                Move the shared type into the feature package and let internal/http import it.
+    revive:
+      enable-default-rules: true
+      rules:
+        - name: exported
+          disabled: true
+        - name: package-comments
+          disabled: true
+  exclusions:
+    generated: strict
+    presets:
+      - std-error-handling
+
+formatters:
+  enable:
+    - gofumpt
+    - goimports
+  settings:
+    goimports:
+      local-prefixes:
+        - github.com/GA-MO/go-template

@@ -1,0 +1,17 @@
+version: "2"
+sql:
+  - engine: postgresql
+    schema: internal/postgres/migrations
+    queries: internal/note/query.sql
+    gen:
+      go:
+        package: note
+        out: internal/note
+        sql_package: pgx/v5
+        omit_unused_structs: true
+        emit_empty_slices: true
+        overrides:
+          - db_type: uuid
+            go_type: uuid.UUID
+          - db_type: timestamptz
+            go_type: time.Time
