@@ -36,9 +36,9 @@ func (d *noteDraft) Resolve(_ huma.Context, prefix *huma.PathBuffer) []error {
 	if d.Title != "" && strings.TrimSpace(d.Title) == "" {
 		errs = append(errs, &huma.ErrorDetail{Location: prefix.With("title"), Message: "title must contain at least one visible character", Value: d.Title})
 	}
-	for field, v := range map[string]string{"title": d.Title, "body": d.Body} {
-		if strings.ContainsRune(v, 0) {
-			errs = append(errs, &huma.ErrorDetail{Location: prefix.With(field), Message: field + " must not contain NUL characters"})
+	for _, f := range [...]struct{ name, value string }{{"title", d.Title}, {"body", d.Body}} {
+		if strings.ContainsRune(f.value, 0) {
+			errs = append(errs, &huma.ErrorDetail{Location: prefix.With(f.name), Message: f.name + " must not contain NUL characters"})
 		}
 	}
 	return errs
@@ -98,6 +98,7 @@ func registerNotes(api huma.API, deps Deps) {
 		Summary:       "Create a note",
 		Tags:          tags,
 		DefaultStatus: http.StatusCreated,
+		Errors:        []int{http.StatusUnprocessableEntity},
 	}, func(ctx context.Context, in *struct{ Body noteDraft }) (*noteOutput, error) {
 		n, err := deps.Notes.Create(ctx, in.Body.toDraft())
 		if err != nil {
@@ -118,6 +119,7 @@ func registerNotes(api huma.API, deps Deps) {
 		Path:        "/notes",
 		Summary:     "List notes, newest first",
 		Tags:        tags,
+		Errors:      []int{http.StatusUnprocessableEntity},
 	}, func(ctx context.Context, in *struct {
 		Cursor string `query:"cursor" doc:"nextCursor from the previous page. Leave out for the first page."`
 		Limit  int    `query:"limit" minimum:"1" maximum:"100" default:"20"`

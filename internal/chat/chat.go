@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
+	"time"
 
 	"github.com/openai/openai-go/v3"
 	"github.com/openai/openai-go/v3/option"
@@ -44,14 +46,20 @@ func (ToolCall) event() {}
 func (Done) event()     {}
 
 type Client struct {
-	ai    openai.Client
-	model string
-	tools toolset
+	completions openai.ChatCompletionService
+	model       string
+	tools       toolset
 }
 
 func New(cfg config.AI, notes NoteSearcher) *Client {
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.ResponseHeaderTimeout = time.Minute
 	return &Client{
-		ai:    openai.NewClient(option.WithBaseURL(cfg.BaseURL), option.WithAPIKey(cfg.APIKey)),
+		completions: openai.NewChatCompletionService(
+			option.WithBaseURL(cfg.BaseURL),
+			option.WithAPIKey(cfg.APIKey),
+			option.WithHTTPClient(&http.Client{Transport: transport}),
+		),
 		model: cfg.Model,
 		tools: newToolset(notes),
 	}
@@ -88,7 +96,7 @@ func (c *Client) Stream(ctx context.Context, history []Message, emit func(Event)
 }
 
 func (c *Client) streamRound(ctx context.Context, params openai.ChatCompletionNewParams, emit func(Event) error) (openai.ChatCompletionMessage, error) {
-	stream := c.ai.Chat.Completions.NewStreaming(ctx, params)
+	stream := c.completions.NewStreaming(ctx, params)
 	defer stream.Close()
 
 	var acc openai.ChatCompletionAccumulator

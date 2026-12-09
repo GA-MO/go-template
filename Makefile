@@ -1,6 +1,8 @@
 TOOL := go tool -modfile=tools/go.mod
 PROBE := internal/note/zz_layer_probe.go
 
+.NOTPARALLEL:
+
 .PHONY: dev build test lint fmt check check\:latest openapi sqlc migration verify vuln drift layers
 
 dev:
@@ -11,6 +13,7 @@ build:
 
 test:
 	go test -race ./...
+	cd tools && go test ./...
 
 lint:
 	$(TOOL) golangci-lint run ./...
@@ -42,10 +45,14 @@ drift:
 	$(TOOL) sqlc diff
 
 layers:
-	@printf 'package note\n\nimport _ "github.com/danielgtaylor/huma/v2"\n' > $(PROBE)
-	@if $(TOOL) golangci-lint run ./internal/note/ > /dev/null 2>&1; then \
-		rm -f $(PROBE); echo "depguard let internal/note import huma: check .golangci.yml"; exit 1; \
-	fi; rm -f $(PROBE); echo "layers: depguard blocks huma outside internal/http"
+	@trap 'rm -f $(PROBE)' EXIT; \
+	printf 'package note\n\nimport "github.com/danielgtaylor/huma/v2"\n\nvar _ = huma.Error404NotFound\n' > $(PROBE); \
+	out=$$($(TOOL) golangci-lint run --enable-only depguard ./internal/note/ 2>&1); \
+	if echo "$$out" | grep -q huma-stays-in-http; then \
+		echo "layers: depguard blocks huma outside internal/http"; \
+	else \
+		echo "$$out"; echo "layers: depguard did not block huma in internal/note. Check the huma-stays-in-http rule in .golangci.yml"; exit 1; \
+	fi
 
 check: verify lint layers drift test vuln
 

@@ -17,8 +17,9 @@ type Server struct {
 }
 
 type Request struct {
-	Model    string    `json:"model"`
-	Messages []Message `json:"messages"`
+	Header   http.Header `json:"-"`
+	Model    string      `json:"model"`
+	Messages []Message   `json:"messages"`
 	Tools    []struct {
 		Function struct {
 			Name string `json:"name"`
@@ -55,6 +56,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, `{"error":{"message":"invalid request body"}}`, http.StatusBadRequest)
 		return
 	}
+	req.Header = r.Header.Clone()
 	s.mu.Lock()
 	s.requests = append(s.requests, req)
 	s.mu.Unlock()

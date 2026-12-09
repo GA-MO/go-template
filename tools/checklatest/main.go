@@ -89,7 +89,7 @@ func main() {
 }
 
 func run(root, readme string) error {
-	c := checker{client: &http.Client{Timeout: 20 * time.Second}, now: time.Now()}
+	c := checker{client: &http.Client{Timeout: 20 * time.Second}, now: time.Now().UTC()}
 	rows, err := readRows(root)
 	if err != nil {
 		return err
@@ -123,7 +123,7 @@ func (r row) label() string {
 	case goToolchain:
 		return "Go toolchain"
 	case toolModule:
-		return r.path + " (tool)"
+		return r.path + " (tools/go.mod)"
 	default:
 		return r.path
 	}
@@ -150,7 +150,7 @@ func readRows(root string) ([]row, error) {
 		}
 	}
 	for _, r := range toolsMod.Require {
-		if providesTool(toolsMod, r.Mod.Path) {
+		if !r.Indirect || providesTool(toolsMod, r.Mod.Path) {
 			rows = append(rows, row{kind: toolModule, path: r.Mod.Path, current: r.Mod.Version})
 		}
 	}
@@ -213,9 +213,30 @@ func (c checker) versionsSince(ctx context.Context, path, floor string) ([]strin
 			versions = append(versions, v)
 		}
 	}
+	if len(versions) == 0 {
+		return nil, nil
+	}
 	semver.Sort(versions)
 	slices.Reverse(versions)
-	return versions, nil
+
+	modBody, err := c.get(ctx, "https://proxy.golang.org/"+escaped+"/@v/"+versions[0]+".mod")
+	if err != nil {
+		return nil, err
+	}
+	mod, err := modfile.ParseLax(path+"@"+versions[0]+"/go.mod", modBody, nil)
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(versions, func(v string) bool { return retracted(mod, v) }), nil
+}
+
+func retracted(mod *modfile.File, v string) bool {
+	for _, r := range mod.Retract {
+		if semver.Compare(v, r.Low) >= 0 && semver.Compare(v, r.High) <= 0 {
+			return true
+		}
+	}
+	return false
 }
 
 func (c checker) published(ctx context.Context, path, version string) (time.Time, error) {
@@ -231,7 +252,7 @@ func (c checker) published(ctx context.Context, path, version string) (time.Time
 	if err := json.Unmarshal(info, &parsed); err != nil {
 		return time.Time{}, err
 	}
-	return parsed.Time.Local(), nil
+	return parsed.Time.UTC(), nil
 }
 
 func (c checker) module(ctx context.Context, r *row) error {
@@ -319,8 +340,15 @@ func (c checker) goToolchain(ctx context.Context, r *row) error {
 		return err
 	}
 	r.latest = release{version: latest, time: t}
-	r.pick = r.latest
+	r.pick = release{version: r.current}
+	if goMinor(latest) == goMinor(r.current) || c.now.Sub(t) >= cooldown {
+		r.pick = r.latest
+	}
 	return nil
+}
+
+func goMinor(v string) string {
+	return semver.MajorMinor("v" + strings.TrimPrefix(v, "go"))
 }
 
 func (c checker) get(ctx context.Context, url string) ([]byte, error) {
@@ -341,7 +369,7 @@ func (c checker) get(ctx context.Context, url string) ([]byte, error) {
 
 func render(now time.Time, rows []row) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "Checked %s against go.dev and proxy.golang.org. Releases younger than 7 days are held back, except Go toolchain releases, which carry the standard library's security fixes.\n\n", now.Format(time.DateOnly))
+	fmt.Fprintf(&b, "Checked %s (UTC) against go.dev and proxy.golang.org. Releases younger than 7 days and retracted versions are never recommended. Go patch releases are the exception to the 7 days: they carry the standard library's security fixes.\n\n", now.Format(time.DateOnly))
 	b.WriteString("| Package | In use | Latest | Published | Action |\n|---|---|---|---|---|\n")
 	for _, r := range rows {
 		if r.err != nil {

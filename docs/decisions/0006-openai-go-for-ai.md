@@ -4,7 +4,7 @@ Status: accepted, 2026-12-10
 
 ## Decision
 
-`internal/chat` uses `github.com/openai/openai-go/v3` with `option.WithBaseURL(AI_BASE_URL)`. It calls the Chat Completions streaming API, which OpenRouter and most providers implement. Tools are a map from name to `{description, JSON Schema, run}` in `internal/chat/tools.go`, sent with `strict: true`.
+`internal/chat` uses `github.com/openai/openai-go/v3`, built with `openai.NewChatCompletionService(option.WithBaseURL(...), option.WithAPIKey(...), option.WithHTTPClient(...))`. It calls the Chat Completions streaming API, which OpenRouter and most providers implement. Tools are a map from name to `{description, JSON Schema, run}` in `internal/chat/tools.go`, sent with `strict: true`.
 
 `POST /chat` streams Server-Sent Events: `tool`, then many `delta`, then `done`, or `error` if the stream fails midway.
 
@@ -12,6 +12,7 @@ Status: accepted, 2026-12-10
 
 - The owner's rule: models are swappable. One base URL switches between OpenRouter, OpenAI, a local server and the test fake.
 - The official SDK handles SSE parsing, retries and tool-call assembly (`ChatCompletionAccumulator`), so `chat.go` is 125 lines.
+- `openai.NewClient` starts from `DefaultClientOptions()`, which reads `OPENAI_BASE_URL`, `OPENAI_API_KEY`, `OPENAI_ORG_ID`, `OPENAI_PROJECT_ID` and `OPENAI_CUSTOM_HEADERS` from the process environment (openai-go v3.111.0 `client.go`). A developer with `OPENAI_ORG_ID` exported would send that header to OpenRouter on every request. `NewChatCompletionService` takes only the options passed in, so `internal/config` stays the one place that reads the environment. `TestClientIgnoresOpenAIEnvironment` sets those variables and checks that no such header reaches the fake server.
 - A registry instead of a `switch` makes a new tool one map entry (`.claude/skills/add-ai-tool`).
 - Bad tool arguments go back to the model as `{"error": ...}` so it can retry. Database failures stop the stream and the client sees a plain `error` event.
 - The loop stops after 4 model rounds so a model that keeps calling tools cannot run forever.

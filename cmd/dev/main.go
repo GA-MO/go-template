@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
@@ -27,12 +28,13 @@ func main() {
 }
 
 func run(ctx context.Context) error {
+	env := func(key string) string { return strings.TrimSpace(os.Getenv(key)) }
 	overrides := map[string]string{}
-	if os.Getenv("APP_ENV") == "" {
+	if env("APP_ENV") == "" {
 		overrides["APP_ENV"] = "development"
 	}
 
-	if os.Getenv("DATABASE_URL") == "" {
+	if env("DATABASE_URL") == "" {
 		dataDir, err := filepath.Abs(".data/postgres")
 		if err != nil {
 			return err
@@ -50,7 +52,7 @@ func run(ctx context.Context) error {
 		fmt.Println("dev: embedded Postgres", pgembed.Version, "with data in", dataDir)
 	}
 
-	if os.Getenv("AI_API_KEY") == "" {
+	if env("AI_API_KEY") == "" {
 		url, closeFake, err := serveFakeAI(ctx)
 		if err != nil {
 			return err

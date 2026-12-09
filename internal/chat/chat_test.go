@@ -86,6 +86,26 @@ func TestStreamCallsSearchToolThenStreamsAnswer(t *testing.T) {
 	}
 }
 
+func TestClientIgnoresOpenAIEnvironment(t *testing.T) {
+	t.Setenv("OPENAI_ORG_ID", "org-leak")
+	t.Setenv("OPENAI_PROJECT_ID", "proj-leak")
+	t.Setenv("OPENAI_CUSTOM_HEADERS", "X-Leak: yes")
+	t.Setenv("OPENAI_BASE_URL", "http://127.0.0.1:1/v1")
+	c, fake, _ := newClient(t)
+
+	collect(t, c, []chat.Message{{Role: chat.User, Content: "hi"}})
+
+	h := fake.Requests()[0].Header
+	for _, name := range []string{"OpenAI-Organization", "OpenAI-Project", "X-Leak"} {
+		if v := h.Get(name); v != "" {
+			t.Errorf("request sent %s: %s from the OPENAI_* environment", name, v)
+		}
+	}
+	if got := h.Get("Authorization"); got != "Bearer test" {
+		t.Errorf("Authorization = %q, want the key from config", got)
+	}
+}
+
 func TestStreamStopsWhenEmitFails(t *testing.T) {
 	c, _, _ := newClient(t)
 	stop := errors.New("client went away")

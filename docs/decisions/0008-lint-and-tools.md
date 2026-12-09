@@ -10,7 +10,7 @@ Status: accepted, 2026-12-10
 
 ## Proof that the layer rule fires
 
-`make layers` writes a probe file into `internal/note` that imports Huma, expects lint to fail, and deletes the file. It runs in `make check`, so a config change that silently disables the rule (a renamed path, a typo in the glob) fails the build. Lint output when a feature imports Huma:
+`make layers` writes a probe file into `internal/note` that imports and uses Huma, runs `golangci-lint --enable-only depguard`, and passes only if the output names the `huma-stays-in-http` rule. A trap deletes the probe even if the run is interrupted. It runs in `make check`, so a config change that silently disables the rule fails the build. Checked on 2026-12-10 by changing the rule's `pkg` to `github.com/danielgtaylor/humaX`: `make layers` printed "depguard did not block huma in internal/note" and exited 2. Lint output when a feature imports Huma:
 
 ```
 internal/note/bad_import.go:3:8: import 'github.com/danielgtaylor/huma/v2' is not allowed from list 'huma-stays-in-http': Huma belongs in internal/http only. Keep this package framework-free: return plain types and errors here (for example note.ErrNotFound), then add the route and map errors to huma.ErrorXXX in internal/http. See .claude/skills/add-feature/SKILL.md. (depguard)

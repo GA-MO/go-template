@@ -74,6 +74,10 @@ Bad input returns RFC 9457 problem details:
 | `AI_BASE_URL` | `https://openrouter.ai/api/v1` | Any OpenAI-compatible API |
 | `AI_MODEL` | `anthropic/claude-haiku-5.5` | |
 
+## Before production
+
+`POST /chat` spends your AI key on every request and the template ships no authentication or rate limit. Add both (middleware in `internal/http`) before you set `AI_API_KEY` on a public server.
+
 ## Frontend types
 
 ```sh
@@ -85,20 +89,21 @@ npx openapi-typescript <path-to-this-repo>/api/openapi.yaml -o src/api/schema.d.
 ## Versions
 
 <!-- versions:start -->
-Checked 2026-12-10 against go.dev and proxy.golang.org. Releases younger than 7 days are held back, except Go toolchain releases, which carry the standard library's security fixes.
+Checked 2026-12-09 (UTC) against go.dev and proxy.golang.org. Releases younger than 7 days and retracted versions are never recommended. Go patch releases are the exception to the 7 days: they carry the standard library's security fixes.
 
 | Package | In use | Latest | Published | Action |
 |---|---|---|---|---|
-| Go toolchain | go1.27.5 | go1.27.5 | 2026-12-05 | up to date |
-| github.com/danielgtaylor/huma/v2 | v2.41.0 | v2.41.0 | 2026-11-18 | up to date |
+| Go toolchain | go1.27.5 | go1.27.5 | 2026-12-04 | up to date |
+| github.com/danielgtaylor/huma/v2 | v2.41.0 | v2.41.0 | 2026-11-17 | up to date |
 | github.com/fergusstrange/embedded-postgres/v2 | v2.0.1 | v2.0.1 | 2026-10-19 | up to date |
-| github.com/jackc/pgx/v5 | v5.13.0 | v5.13.0 | 2026-11-12 | up to date |
-| github.com/openai/openai-go/v3 | v3.111.0 | v3.111.0 | 2026-12-02 | up to date; new major github.com/openai/openai-go/v4 (latest v4.4.0; none old enough yet, v4.0.0 eligible 2026-12-10), read its migration guide first |
-| github.com/pressly/goose/v3 | v3.30.2 | v3.30.2 | 2026-11-26 | up to date |
-| github.com/golangci/golangci-lint/v2 (tool) | v2.15.0 | v2.16.0 | 2026-12-09 | wait: v2.16.0 is 0 days old, update after 2026-12-16 |
-| github.com/pressly/goose/v3 (tool) | v3.30.2 | v3.30.2 | 2026-11-26 | up to date |
-| github.com/sqlc-dev/sqlc (tool) | v1.31.1 | v1.31.1 | 2026-04-22 | up to date |
-| golang.org/x/vuln (tool) | v1.10.0 | v1.10.0 | 2026-11-18 | up to date |
+| github.com/jackc/pgx/v5 | v5.13.0 | v5.13.0 | 2026-11-11 | up to date |
+| github.com/openai/openai-go/v3 | v3.111.0 | v3.111.0 | 2026-12-01 | up to date; new major github.com/openai/openai-go/v4 (latest v4.4.0; none old enough yet, v4.0.0 eligible 2026-12-09), read its migration guide first |
+| github.com/pressly/goose/v3 | v3.30.2 | v3.30.2 | 2026-11-25 | up to date |
+| golang.org/x/mod (tools/go.mod) | v0.43.0 | v0.44.0 | 2026-12-09 | wait: v0.44.0 is 0 days old, update after 2026-12-16 |
+| github.com/golangci/golangci-lint/v2 (tools/go.mod) | v2.15.0 | v2.16.0 | 2026-12-09 | wait: v2.16.0 is 0 days old, update after 2026-12-16 |
+| github.com/pressly/goose/v3 (tools/go.mod) | v3.30.2 | v3.30.2 | 2026-11-25 | up to date |
+| github.com/sqlc-dev/sqlc (tools/go.mod) | v1.31.1 | v1.31.1 | 2026-04-22 | up to date |
+| golang.org/x/vuln (tools/go.mod) | v1.10.0 | v1.10.0 | 2026-11-17 | up to date |
 <!-- versions:end -->
 
 ## Bump dependencies
@@ -108,7 +113,7 @@ Checked 2026-12-10 against go.dev and proxy.golang.org. Releases younger than 7 
    - App modules: `go get <module>@<version>`, then `go mod tidy`.
    - Tools: `cd tools && go get -tool <module>/<cmd path>@<version> && go mod tidy`.
    - Go: `go mod edit -toolchain=go1.27.x`, and the same in `tools/go.mod`.
-   - Postgres in dev and tests follows `embedded-postgres/v2`; bumping it bumps Postgres.
+   - Postgres in dev and tests follows `embedded-postgres/v2`; bumping it bumps Postgres. A new Postgres major cannot open old dev data: delete `.data/postgres` after that bump.
 3. Read the changelog of anything that moved a minor or major version. A row that says `new major` needs its migration guide.
 4. Run `make sqlc openapi`, then `make check`.
 5. Run `make check:latest` again so the table records the new versions, and commit.
