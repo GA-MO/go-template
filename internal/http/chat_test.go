@@ -123,13 +123,15 @@ func postChat(t *testing.T, s *server, body string) *http.Response {
 
 func TestChatStreamMatchesTheAISDKFixtures(t *testing.T) {
 	cases := map[string]func(*apihttp.Deps){
-		"tool-then-answer":          withFakeModel(&aifake.Server{}, nil),
-		"tool-input-outside-schema": withFakeModel(&aifake.Server{Arguments: `{"query":"","limit":500}`}, nil),
-		"tool-input-not-json":       withFakeModel(&aifake.Server{Arguments: `{"query":`}, nil),
-		"unknown-tool":              withFakeModel(&aifake.Server{ToolName: "deleteEverything", Arguments: `{}`}, nil),
-		"tool-fails":                withFakeModel(&aifake.Server{}, failingSearch{}),
-		"model-fails-mid-answer":    withFakeModel(&aifake.Server{FailMidway: true}, nil),
-		"step-limit":                withFakeModel(&aifake.Server{KeepCalling: true}, nil),
+		"tool-then-answer":             withFakeModel(&aifake.Server{}, nil),
+		"tool-input-outside-schema":    withFakeModel(&aifake.Server{Arguments: `{"query":"","limit":500}`}, nil),
+		"tool-input-not-json":          withFakeModel(&aifake.Server{Arguments: `{"query":`}, nil),
+		"unknown-tool":                 withFakeModel(&aifake.Server{ToolName: "deleteEverything", Arguments: `{}`}, nil),
+		"tool-fails":                   withFakeModel(&aifake.Server{}, failingSearch{}),
+		"model-fails-mid-answer":       withFakeModel(&aifake.Server{FailMidway: true}, nil),
+		"step-limit":                   withFakeModel(&aifake.Server{KeepCalling: true}, nil),
+		"model-refuses-request":        withFakeModel(&aifake.Server{FailRequest: 1}, nil),
+		"model-refuses-second-request": withFakeModel(&aifake.Server{FailRequest: 2}, nil),
 	}
 	for name, option := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -166,6 +168,18 @@ func TestChatStreamArrivesInChunks(t *testing.T) {
 	}
 }
 
+func TestChatCountsLengthsLikeZod(t *testing.T) {
+	s := newServer(t, config.Production, false, withFakeModel(&aifake.Server{}, nil))
+	thai := strings.Repeat("ไฟล์", 60)
+	body := `{"messages":[` + message("m1", "user", `{"type":"text","text":"a"},{"type":"file","mediaType":"image/png","filename":"`+thai+`.png","url":"data:image/png;base64,iVBORw0KGgo="}`) + `]}`
+	res := postChat(t, s, body)
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		b, _ := io.ReadAll(res.Body)
+		t.Errorf("a 244-character Thai filename (%d bytes): status %d: %s", len(thai)+4, res.StatusCode, b)
+	}
+}
+
 func message(id, role, parts string) string {
 	return fmt.Sprintf(`{"id":%q,"role":%q,"parts":[%s]}`, id, role, parts)
 }
@@ -181,6 +195,7 @@ func TestChatAcceptsWhatUseChatSends(t *testing.T) {
 			`{"type":"tool-searchNotes","toolCallId":"c2","state":"output-error","input":"{\"query\":","errorText":"The assistant called searchNotes with input outside its schema."}`,
 			`{"type":"tool-deleteEverything","toolCallId":"c3","state":"output-error","input":{},"errorText":"The assistant hit an error. Try again."}`,
 			`{"type":"tool-oldTool","toolCallId":"c4","state":"output-available","input":{},"output":"ok"}`,
+			`{"type":"tool-multi_tool_use.parallel","toolCallId":"c5","state":"output-error","input":{},"errorText":"The assistant hit an error. Try again."}`,
 			`{"type":"step-start"}`,
 			`{"type":"reasoning","text":"thinking","state":"done"}`,
 			`{"type":"text","text":"Nothing found.","state":"done","providerMetadata":{"openai":{"id":"x"}}}`,
@@ -196,12 +211,42 @@ func TestChatAcceptsWhatUseChatSends(t *testing.T) {
 	}
 	readStream(t, res.Body)
 
+	msgs := fake.Requests()[0].Messages
 	var roles []string
-	for _, m := range fake.Requests()[0].Messages {
+	for _, m := range msgs {
 		roles = append(roles, m.Role)
 	}
 	if got := strings.Join(roles, ","); got != "system,user,assistant,tool,tool,tool,tool,assistant,user" {
-		t.Errorf("model got roles %s", got)
+		t.Fatalf("model got roles %s; the call to multi_tool_use.parallel must be left out", got)
+	}
+	var calls []string
+	for _, c := range msgs[2].ToolCalls {
+		calls = append(calls, c.ID+" "+c.Function.Name+" "+c.Function.Arguments)
+	}
+	wantCalls := []string{
+		`c1 searchNotes {"limit":5,"query":"milk"}`,
+		`c2 searchNotes "{\"query\":"`,
+		`c3 deleteEverything {}`,
+		`c4 oldTool {}`,
+	}
+	if !slices.Equal(calls, wantCalls) {
+		t.Errorf("tool calls = %q", calls)
+	}
+	var results []string
+	for _, m := range msgs[3:7] {
+		results = append(results, m.ToolCallID+" "+m.Text())
+	}
+	wantResults := []string{
+		`c1 {"notes":[],"total":0}`,
+		`c2 {"error":"The assistant called searchNotes with input outside its schema."}`,
+		`c3 {"error":"The assistant hit an error. Try again."}`,
+		`c4 "ok"`,
+	}
+	if !slices.Equal(results, wantResults) {
+		t.Errorf("tool results = %q", results)
+	}
+	if msgs[7].Text() != "Nothing found." || string(msgs[8].Content) != `"try bread"` {
+		t.Errorf("answer %s, next question %s", msgs[7].Content, msgs[8].Content)
 	}
 }
 
@@ -219,6 +264,8 @@ func TestChatRejectsInvalidMessages(t *testing.T) {
 		{"file with extra keys", user(`{"type":"file","mediaType":"image/png","url":"data:image/png;base64,iVBORw0KGgo=","size":5}`), "body.messages[0].parts[0]", "Remove size."},
 		{"file without media type", user(`{"type":"file","mediaType":"","url":"data:image/png;base64,iVBORw0KGgo="}`), "body.messages[0].parts[0].mediaType", "mediaType must be"},
 		{"long file name", user(`{"type":"file","mediaType":"image/png","filename":"` + strings.Repeat("a", 256) + `","url":"data:image/png;base64,iVBORw0KGgo="}`), "body.messages[0].parts[0].filename", "255"},
+		{"invented tool name still pending", user(`{"type":"tool-multi_tool_use.parallel","toolCallId":"c","state":"input-available","input":{}}`), "body.messages[0].parts[0].type", "Part type must be"},
+		{"invented tool name too long", user(`{"type":"tool-` + strings.Repeat("a.", 129) + `","toolCallId":"c","state":"output-error","errorText":"x"}`), "body.messages[0].parts[0].type", "Part type must be"},
 		{"tool name with a space", user(`{"type":"tool-bad name","toolCallId":"c","state":"input-available","input":{}}`), "body.messages[0].parts[0].type", "Part type must be"},
 		{"tool name too long", user(`{"type":"tool-` + strings.Repeat("a", 65) + `","toolCallId":"c","state":"input-available","input":{}}`), "body.messages[0].parts[0].type", "Part type must be"},
 		{"unknown tool still pending", user(`{"type":"tool-dropTables","toolCallId":"c","state":"input-available","input":{}}`), "body.messages[0].parts[0].type", "No tool schema found for tool part dropTables"},

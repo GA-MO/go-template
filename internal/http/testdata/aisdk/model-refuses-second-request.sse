@@ -1,0 +1,26 @@
+cache-control: no-cache
+connection: keep-alive
+content-type: text/event-stream
+x-accel-buffering: no
+x-vercel-ai-ui-message-stream: v1
+
+data: {"type":"start"}
+
+data: {"type":"start-step"}
+
+data: {"type":"tool-input-start","toolCallId":"call-1","toolName":"searchNotes"}
+
+data: {"type":"tool-input-delta","toolCallId":"call-1","inputTextDelta":"{\"query\""}
+
+data: {"type":"tool-input-delta","toolCallId":"call-1","inputTextDelta":":\"milk\"}"}
+
+data: {"type":"tool-input-available","toolCallId":"call-1","toolName":"searchNotes","input":{"query":"milk","limit":5}}
+
+data: {"type":"tool-output-available","toolCallId":"call-1","output":{"total":1,"notes":[{"id":"n1","title":"Groceries","excerpt":"milk and eggs"}]}}
+
+data: {"type":"finish-step"}
+
+data: {"type":"error","errorText":"The assistant hit an error. Try again."}
+
+data: [DONE]
+

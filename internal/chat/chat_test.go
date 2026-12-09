@@ -231,7 +231,51 @@ func TestStreamReportsUnreachableModel(t *testing.T) {
 	notes := note.NewService(pgtest.Pool(t))
 	c := chat.New(config.AI{BaseURL: "http://127.0.0.1:1/v1", APIKey: "test", Model: "m"}, notes, slog.New(slog.DiscardHandler))
 	err := c.Stream(context.Background(), asks("hi"), func(chat.Event) error { return nil })
-	if err == nil || !strings.Contains(err.Error(), "model stream") {
-		t.Errorf("err = %v, want model stream error", err)
+	if !errors.Is(err, chat.ErrModelRequest) {
+		t.Errorf("err = %v, want ErrModelRequest", err)
+	}
+}
+
+func TestToolCallWithoutAnIDGetsOne(t *testing.T) {
+	fake := &aifake.Server{OmitCallID: true}
+	c, _ := newClient(t, fake)
+	events := collect(t, c, asks("milk"))
+	started := events[1].(chat.ToolInputStarted)
+	called := events[4].(chat.ToolCalled)
+	if started.CallID == "" || called.CallID != started.CallID {
+		t.Fatalf("start %+v, call %+v", started, called)
+	}
+	msgs := fake.Requests()[1].Messages
+	asked, answered := msgs[len(msgs)-2], msgs[len(msgs)-1]
+	if len(asked.ToolCalls) != 1 || asked.ToolCalls[0].ID != started.CallID || answered.ToolCallID != started.CallID {
+		t.Errorf("model got call %+v and result for %q, want both %q", asked.ToolCalls, answered.ToolCallID, started.CallID)
+	}
+}
+
+func TestRefusedRequestStartsNoStep(t *testing.T) {
+	for _, n := range []int{1, 2} {
+		c, _ := newClient(t, &aifake.Server{FailRequest: n})
+		var events []chat.Event
+		err := c.Stream(context.Background(), asks("milk"), func(e chat.Event) error {
+			events = append(events, e)
+			return nil
+		})
+		if !errors.Is(err, chat.ErrModelRequest) {
+			t.Fatalf("request %d: err = %v, want ErrModelRequest", n, err)
+		}
+		if len(events) > 0 {
+			if _, ok := events[len(events)-1].(chat.StepFinished); !ok {
+				t.Errorf("request %d: events end with %s, want the last step closed and no new one", n, kinds(events))
+			}
+		}
+	}
+}
+
+func TestUserTextAloneIsSentAsAString(t *testing.T) {
+	fake := &aifake.Server{}
+	c, _ := newClient(t, fake)
+	collect(t, c, asks("milk"))
+	if got := string(fake.Requests()[0].Messages[1].Content); got != `"milk"` {
+		t.Errorf("user content = %s", got)
 	}
 }

@@ -7,12 +7,18 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"regexp"
 	"strings"
 
 	"github.com/openai/openai-go/v3"
 	"github.com/openai/openai-go/v3/option"
 
 	"github.com/GA-MO/go-template/internal/config"
+)
+
+var (
+	ErrModelRequest = errors.New("model request failed")
+	functionName    = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 )
 
 const (
@@ -177,11 +183,14 @@ func (c *Client) Stream(ctx context.Context, history []Message, emit func(Event)
 }
 
 func (c *Client) streamStep(ctx context.Context, step int, params openai.ChatCompletionNewParams, emit func(Event) error) (openai.ChatCompletionMessage, FinishReason, error) {
+	stream := c.completions.NewStreaming(ctx, params)
+	defer stream.Close()
+	if err := stream.Err(); err != nil {
+		return openai.ChatCompletionMessage{}, "", fmt.Errorf("%w: %w", ErrModelRequest, err)
+	}
 	if err := emit(StepStarted{}); err != nil {
 		return openai.ChatCompletionMessage{}, "", err
 	}
-	stream := c.completions.NewStreaming(ctx, params)
-	defer stream.Close()
 
 	textID := fmt.Sprintf("text-%d", step)
 	textOpen := false
@@ -207,14 +216,17 @@ func (c *Client) streamStep(ctx context.Context, step int, params openai.ChatCom
 		}
 		for _, tc := range delta.ToolCalls {
 			id, started := callIDs[tc.Index]
-			if !started && tc.ID != "" {
+			if !started {
 				id = tc.ID
+				if id == "" {
+					id = fmt.Sprintf("call-%d-%d", step, tc.Index)
+				}
 				callIDs[tc.Index] = id
 				if err := emit(ToolInputStarted{CallID: id, Name: tc.Function.Name}); err != nil {
 					return openai.ChatCompletionMessage{}, "", err
 				}
 			}
-			if id != "" && tc.Function.Arguments != "" {
+			if tc.Function.Arguments != "" {
 				if err := emit(ToolInputDelta{CallID: id, Text: tc.Function.Arguments}); err != nil {
 					return openai.ChatCompletionMessage{}, "", err
 				}
@@ -232,11 +244,20 @@ func (c *Client) streamStep(ctx context.Context, step int, params openai.ChatCom
 			return openai.ChatCompletionMessage{}, "", err
 		}
 	}
-	return acc.Choices[0].Message, finishReason(acc.Choices[0].FinishReason), nil
+	reply := acc.Choices[0].Message
+	for i := range reply.ToolCalls {
+		if id, ok := callIDs[int64(i)]; ok {
+			reply.ToolCalls[i].ID = id
+		}
+	}
+	return reply, finishReason(acc.Choices[0].FinishReason), nil
 }
 
 func (c *Client) callTool(ctx context.Context, call openai.ChatCompletionMessageToolCallUnion, emit func(Event) error) (string, error) {
 	name, raw := call.Function.Name, call.Function.Arguments
+	if strings.TrimSpace(raw) == "" {
+		raw = "{}"
+	}
 	t, known := tools[name]
 	var in toolInput
 	err := fmt.Errorf("no tool named %q", name)
@@ -311,6 +332,11 @@ func toParams(history []Message) []openai.ChatCompletionMessageParamUnion {
 }
 
 func userParam(parts []Part) openai.ChatCompletionMessageParamUnion {
+	if len(parts) == 1 {
+		if t, ok := parts[0].(Text); ok {
+			return openai.UserMessage(t.Text)
+		}
+	}
 	var content []openai.ChatCompletionContentPartUnionParam
 	for _, p := range parts {
 		switch p := p.(type) {
@@ -373,7 +399,7 @@ func assistantParams(parts []Part) []openai.ChatCompletionMessageParamUnion {
 		case Text:
 			text.WriteString(p.Text)
 		case ToolUse:
-			if p.Result != nil {
+			if p.Result != nil && functionName.MatchString(p.Name) {
 				uses = append(uses, p)
 			}
 		}

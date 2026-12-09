@@ -15,6 +15,8 @@ type Server struct {
 	Arguments   string
 	KeepCalling bool
 	FailMidway  bool
+	FailRequest int
+	OmitCallID  bool
 
 	mu       sync.Mutex
 	requests []Request
@@ -84,7 +86,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	req.Header = r.Header.Clone()
 	s.mu.Lock()
 	s.requests = append(s.requests, req)
+	n := len(s.requests)
 	s.mu.Unlock()
+	if n == s.FailRequest {
+		http.Error(w, `{"error":{"message":"the fake model refuses this request"}}`, http.StatusBadRequest)
+		return
+	}
 
 	w.Header().Set("Content-Type", "text/event-stream")
 	last := req.Messages[len(req.Messages)-1]
@@ -103,7 +110,11 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		args = string(b)
 	}
-	s.callTool(w, r, name, fmt.Sprintf("call_%d", len(req.Messages)), args)
+	id := fmt.Sprintf("call_%d", len(req.Messages))
+	if s.OmitCallID {
+		id = ""
+	}
+	s.callTool(w, r, name, id, args)
 }
 
 func (s *Server) callTool(w http.ResponseWriter, r *http.Request, name, id, args string) {

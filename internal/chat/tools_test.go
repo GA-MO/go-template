@@ -78,3 +78,36 @@ func TestToolFailureIsReportedAndHiddenFromTheModel(t *testing.T) {
 		t.Errorf("model was told %s", result)
 	}
 }
+
+func TestBlankArgumentsCountAsAnEmptyObject(t *testing.T) {
+	c := &Client{logger: slog.New(slog.DiscardHandler)}
+	var events []Event
+	call := openai.ChatCompletionMessageToolCallUnion{ID: "c1", Function: openai.ChatCompletionMessageFunctionToolCallFunction{Name: "searchNotes", Arguments: "  "}}
+	if _, err := c.callTool(context.Background(), call, func(e Event) error { events = append(events, e); return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if r, ok := events[0].(ToolInputRejected); !ok || string(r.Input) != "{}" {
+		t.Errorf("events = %#v, want a rejection whose input is {}", events)
+	}
+}
+
+func TestFinishReasons(t *testing.T) {
+	cases := map[string]FinishReason{
+		"stop": FinishStop, "length": FinishLength, "content_filter": FinishContentFilter,
+		"tool_calls": FinishToolCalls, "function_call": FinishToolCalls, "": FinishOther, "weird": FinishOther,
+	}
+	for in, want := range cases {
+		if got := finishReason(in); got != want {
+			t.Errorf("finishReason(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestQueryLengthCountsLikeZod(t *testing.T) {
+	if _, err := parseSearchNotes([]byte(`{"query":"` + strings.Repeat("😀", 50) + `"}`)); err != nil {
+		t.Errorf("50 emoji are 100 UTF-16 units: %v", err)
+	}
+	if _, err := parseSearchNotes([]byte(`{"query":"` + strings.Repeat("😀", 51) + `"}`)); !errors.Is(err, ErrInvalidToolInput) {
+		t.Errorf("51 emoji are 102 UTF-16 units: err = %v", err)
+	}
+}

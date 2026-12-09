@@ -52,14 +52,19 @@ const brokenAnswer: LanguageModelV4StreamPart[] = [
   { type: 'error', error: new Error('connection reset') }
 ]
 
-const scenarios: Record<string, LanguageModelV4StreamPart[][]> = {
+const refused = 'refused' as const
+type Step = LanguageModelV4StreamPart[] | typeof refused
+
+const scenarios: Record<string, Step[]> = {
   'tool-then-answer': [toolCall('call-1', 'searchNotes', '{"query":"milk"}'), answer],
   'tool-input-outside-schema': [toolCall('call-1', 'searchNotes', '{"query":"","limit":500}'), answer],
   'tool-input-not-json': [toolCall('call-1', 'searchNotes', '{"query":'), answer],
   'unknown-tool': [toolCall('call-1', 'deleteEverything', '{}'), answer],
   'tool-fails': [toolCall('call-1', 'searchNotes', '{"query":"fail"}'), answer],
   'model-fails-mid-answer': [toolCall('call-1', 'searchNotes', '{"query":"milk"}'), brokenAnswer],
-  'step-limit': Array.from({ length: 6 }, (_, i) => toolCall(`call-${i}`, 'searchNotes', '{"query":"milk"}'))
+  'step-limit': Array.from({ length: 6 }, (_, i) => toolCall(`call-${i}`, 'searchNotes', '{"query":"milk"}')),
+  'model-refuses-request': [refused],
+  'model-refuses-second-request': [toolCall('call-1', 'searchNotes', '{"query":"milk"}'), refused]
 }
 
 function streamErrorText(error: unknown) {
@@ -72,8 +77,13 @@ const check = Bun.argv.includes('--check')
 let stale = 0
 
 for (const [name, steps] of Object.entries(scenarios)) {
+  let call = 0
   const model = new MockLanguageModelV4({
-    doStream: steps.map((chunks) => ({ stream: simulateReadableStream({ chunks }) }))
+    doStream: async () => {
+      const step = steps[call++]
+      if (!step || step === refused) throw new Error('400 the model refuses this request')
+      return { stream: simulateReadableStream({ chunks: step }) }
+    }
   })
   const result = streamText({
     model,

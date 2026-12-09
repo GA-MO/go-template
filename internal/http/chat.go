@@ -3,11 +3,13 @@ package http
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"regexp"
 	"strings"
+	"unicode"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humago"
@@ -97,9 +99,20 @@ func parsePart(p uiPart, fail func(field, msg string, value any)) (chat.Part, bo
 		return parseFile(p, typ, fail)
 	case strings.HasPrefix(typ, "tool-") && toolName.MatchString(strings.TrimPrefix(typ, "tool-")):
 		return parseTool(p, strings.TrimPrefix(typ, "tool-"), fail)
+	case strings.HasPrefix(typ, "tool-") && finished(p) && inventedToolName(strings.TrimPrefix(typ, "tool-")):
+		return parseTool(p, strings.TrimPrefix(typ, "tool-"), fail)
 	}
 	fail("type", partTypes, p["type"])
 	return nil, false
+}
+
+func finished(p uiPart) bool {
+	return p["state"] == "output-available" || p["state"] == "output-error"
+}
+
+func inventedToolName(name string) bool {
+	n := chat.UTF16Len(name)
+	return n >= 1 && n <= 256 && !strings.ContainsFunc(name, unicode.IsControl)
 }
 
 func checkTextState(p uiPart, fail func(field, msg string, value any)) bool {
@@ -123,12 +136,12 @@ func parseFile(p uiPart, typ string, fail func(field, msg string, value any)) (c
 	}
 	ok := true
 	mediaType, isString := p["mediaType"].(string)
-	if !isString || mediaType == "" || len(mediaType) > 255 {
+	if !isString || mediaType == "" || chat.UTF16Len(mediaType) > 255 {
 		fail("mediaType", "mediaType must be 1 to 255 characters, such as image/png", p["mediaType"])
 		ok = false
 	}
 	filename, isString := p["filename"].(string)
-	if v, present := p["filename"]; present && (!isString || len(filename) > 255) {
+	if v, present := p["filename"]; present && (!isString || chat.UTF16Len(filename) > 255) {
 		fail("filename", "filename must be text of up to 255 characters", v)
 		ok = false
 	}
@@ -274,8 +287,11 @@ func (s *uiStream) send(c uiChunk) error {
 	return s.rc.Flush()
 }
 
-func (s *uiStream) fail() {
+func (s *uiStream) fail(err error) {
 	_ = s.send(uiChunk{Type: "error", ErrorText: chatErrorText})
+	if errors.Is(err, chat.ErrModelRequest) {
+		return
+	}
 	if s.stepOpen {
 		_ = s.send(uiChunk{Type: "finish-step"})
 	}
@@ -338,7 +354,7 @@ func registerChat(api huma.API, deps Deps, guard *tokenGuard) {
 			}
 			if err != nil {
 				deps.Logger.ErrorContext(ctx, "chat stream failed", "err", err)
-				s.fail()
+				s.fail(err)
 			}
 			_, _ = io.WriteString(w, "data: [DONE]\n\n")
 			_ = s.rc.Flush()

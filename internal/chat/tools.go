@@ -10,6 +10,7 @@ import (
 	"math"
 	"slices"
 	"strings"
+	"unicode/utf16"
 	"unicode/utf8"
 
 	"github.com/openai/openai-go/v3"
@@ -124,7 +125,7 @@ func parseSearchNotes(raw []byte) (toolInput, error) {
 		return nil, fmt.Errorf("%w: query is required", ErrInvalidToolInput)
 	}
 	in := searchNotesInput{Query: strings.TrimSpace(*args.Query), Limit: defaultSearchLimit}
-	if n := utf8.RuneCountInString(in.Query); n < 1 || n > maxQueryLength || strings.ContainsRune(in.Query, 0) {
+	if n := UTF16Len(in.Query); n < 1 || n > maxQueryLength || strings.ContainsRune(in.Query, 0) {
 		return nil, fmt.Errorf("%w: query must be 1 to %d characters of text", ErrInvalidToolInput, maxQueryLength)
 	}
 	if args.Limit != nil {
@@ -147,6 +148,14 @@ func (in searchNotesInput) run(ctx context.Context, notes NoteSearcher) (any, er
 		out.Notes[i] = foundNote{ID: n.ID.String(), Title: n.Title, Excerpt: excerpt(n.Body)}
 	}
 	return out, nil
+}
+
+func UTF16Len(s string) int {
+	n := 0
+	for _, r := range s {
+		n += utf16.RuneLen(r)
+	}
+	return n
 }
 
 func excerpt(s string) string {

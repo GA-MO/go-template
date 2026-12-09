@@ -1,0 +1,12 @@
+cache-control: no-cache
+connection: keep-alive
+content-type: text/event-stream
+x-accel-buffering: no
+x-vercel-ai-ui-message-stream: v1
+
+data: {"type":"start"}
+
+data: {"type":"error","errorText":"The assistant hit an error. Try again."}
+
+data: [DONE]
+
