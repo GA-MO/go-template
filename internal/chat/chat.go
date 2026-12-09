@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"time"
 
 	"github.com/openai/openai-go/v3"
 	"github.com/openai/openai-go/v3/option"
@@ -52,13 +51,11 @@ type Client struct {
 }
 
 func New(cfg config.AI, notes NoteSearcher) *Client {
-	transport := http.DefaultTransport.(*http.Transport).Clone()
-	transport.ResponseHeaderTimeout = time.Minute
 	return &Client{
 		completions: openai.NewChatCompletionService(
 			option.WithBaseURL(cfg.BaseURL),
 			option.WithAPIKey(cfg.APIKey),
-			option.WithHTTPClient(&http.Client{Transport: transport}),
+			option.WithHTTPClient(&http.Client{}),
 		),
 		model: cfg.Model,
 		tools: newToolset(notes),

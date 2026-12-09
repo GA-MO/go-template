@@ -49,6 +49,7 @@ type row struct {
 	latest  release
 	pick    release
 	major   *major
+	pulled  bool
 	err     error
 }
 
@@ -198,14 +199,14 @@ func (c checker) check(ctx context.Context, rows []row) {
 	wg.Wait()
 }
 
-func (c checker) versionsSince(ctx context.Context, path, floor string) ([]string, error) {
+func (c checker) versionsSince(ctx context.Context, path, floor string) ([]string, *modfile.File, error) {
 	escaped, err := module.EscapePath(path)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	body, err := c.get(ctx, "https://proxy.golang.org/"+escaped+"/@v/list")
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	var versions []string
 	for v := range strings.FieldsSeq(string(body)) {
@@ -214,20 +215,20 @@ func (c checker) versionsSince(ctx context.Context, path, floor string) ([]strin
 		}
 	}
 	if len(versions) == 0 {
-		return nil, nil
+		return nil, nil, nil
 	}
 	semver.Sort(versions)
 	slices.Reverse(versions)
 
 	modBody, err := c.get(ctx, "https://proxy.golang.org/"+escaped+"/@v/"+versions[0]+".mod")
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	mod, err := modfile.ParseLax(path+"@"+versions[0]+"/go.mod", modBody, nil)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return slices.DeleteFunc(versions, func(v string) bool { return retracted(mod, v) }), nil
+	return slices.DeleteFunc(versions, func(v string) bool { return retracted(mod, v) }), mod, nil
 }
 
 func retracted(mod *modfile.File, v string) bool {
@@ -256,10 +257,11 @@ func (c checker) published(ctx context.Context, path, version string) (time.Time
 }
 
 func (c checker) module(ctx context.Context, r *row) error {
-	versions, err := c.versionsSince(ctx, r.path, r.current)
+	versions, mod, err := c.versionsSince(ctx, r.path, r.current)
 	if err != nil {
 		return err
 	}
+	r.pulled = mod != nil && retracted(mod, r.current)
 	if !slices.Contains(versions, r.current) {
 		versions = append(versions, r.current)
 	}
@@ -293,7 +295,7 @@ func (c checker) nextMajor(ctx context.Context, path string) (*major, error) {
 	}
 	candidate := fmt.Sprintf("%s/v%d", prefix, next)
 
-	versions, err := c.versionsSince(ctx, candidate, "")
+	versions, _, err := c.versionsSince(ctx, candidate, "")
 	var status statusError
 	if errors.As(err, &status) && (status.code == http.StatusNotFound || status.code == http.StatusGone) {
 		return nil, nil
@@ -330,25 +332,40 @@ func (c checker) goToolchain(ctx context.Context, r *row) error {
 	if err := json.Unmarshal(body, &releases); err != nil {
 		return err
 	}
-	i := slices.IndexFunc(releases, func(rel goRelease) bool { return rel.Stable })
-	if i < 0 {
-		return errors.New("go.dev listed no stable releases")
+	var newer []string
+	for _, rel := range releases {
+		if rel.Stable && semver.Compare(goSemver(rel.Version), goSemver(r.current)) >= 0 {
+			newer = append(newer, rel.Version)
+		}
 	}
-	latest := releases[i].Version
-	t, err := c.published(ctx, "golang.org/toolchain", fmt.Sprintf("v0.0.1-%s.%s-%s", latest, runtime.GOOS, runtime.GOARCH))
-	if err != nil {
-		return err
+	slices.SortFunc(newer, func(a, b string) int { return semver.Compare(goSemver(b), goSemver(a)) })
+	if len(newer) == 0 {
+		return errors.New("go.dev listed no stable release at or above " + r.current)
 	}
-	r.latest = release{version: latest, time: t}
 	r.pick = release{version: r.current}
-	if goMinor(latest) == goMinor(r.current) || c.now.Sub(t) >= cooldown {
-		r.pick = r.latest
+	for i, v := range newer {
+		t, err := c.published(ctx, "golang.org/toolchain", fmt.Sprintf("v0.0.1-%s.%s-%s", v, runtime.GOOS, runtime.GOARCH))
+		if err != nil {
+			return err
+		}
+		rel := release{version: v, time: t}
+		if i == 0 {
+			r.latest = rel
+		}
+		if goMinor(v) == goMinor(r.current) || c.now.Sub(t) >= cooldown {
+			r.pick = rel
+			return nil
+		}
 	}
 	return nil
 }
 
+func goSemver(v string) string {
+	return "v" + strings.TrimPrefix(v, "go")
+}
+
 func goMinor(v string) string {
-	return semver.MajorMinor("v" + strings.TrimPrefix(v, "go"))
+	return semver.MajorMinor(goSemver(v))
 }
 
 func (c checker) get(ctx context.Context, url string) ([]byte, error) {
@@ -383,6 +400,9 @@ func render(now time.Time, rows []row) string {
 
 func action(now time.Time, r row) string {
 	var parts []string
+	if r.pulled {
+		parts = append(parts, "the version in use is retracted by its maintainer, move off it")
+	}
 	switch {
 	case r.latest.version == r.current:
 		parts = append(parts, "up to date")

@@ -45,9 +45,9 @@ drift:
 	$(TOOL) sqlc diff
 
 layers:
-	@trap 'rm -f $(PROBE)' EXIT; \
+	@trap 'rm -f $(PROBE)' EXIT INT TERM; \
 	printf 'package note\n\nimport "github.com/danielgtaylor/huma/v2"\n\nvar _ = huma.Error404NotFound\n' > $(PROBE); \
-	out=$$($(TOOL) golangci-lint run --enable-only depguard ./internal/note/ 2>&1); \
+	out=$$($(TOOL) golangci-lint run ./internal/note/ 2>&1); \
 	if echo "$$out" | grep -q huma-stays-in-http; then \
 		echo "layers: depguard blocks huma outside internal/http"; \
 	else \
