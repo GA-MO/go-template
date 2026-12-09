@@ -23,20 +23,32 @@ The bun template follows the same contract so a frontend can switch backends wit
 | `API_TOKENS` empty and `APP_ENV=production` | The server does not start. The error names `API_TOKENS` and how to generate a token. |
 | `API_TOKENS` empty and `APP_ENV=development` | Requests need no token. One warning at startup. The rate limit still applies, with all callers sharing one bucket. |
 
+Both error bodies are exactly `{"title","status","detail"}`, as Huma writes them, with no `type` or `instance`.
+
+Checks run in this order, and the first failure answers:
+
+1. Token: 401.
+2. Rate limit: 429.
+3. Everything else the route does, such as body validation (422) or "AI chat is not set up" (503).
+
+So a caller without a token always gets 401, whatever its body. Every request that passes the token check uses up one request from the bucket, whatever its outcome, including a 422 or a 503. A rejected 429 uses up nothing.
+
+Each protected route has its own buckets. A token's requests to `/chat` do not count against another route protected with `protect`.
+
 Parsing rules for `API_TOKENS`, in `config.Parse`:
 
 - Comma-separated. Spaces around each entry are trimmed, empty entries are skipped, and duplicates count once.
 - Every entry must be at least 16 characters of printable ASCII with no spaces. Otherwise startup fails and names the entry by position, never by value.
-- The scheme name is case-insensitive (`bearer` works), per [RFC 9110 section 11.1](https://www.rfc-editor.org/rfc/rfc9110#section-11.1). Spaces around the token are ignored.
+- The scheme name is case-insensitive (`bearer` works), per [RFC 9110 section 11.1](https://www.rfc-editor.org/rfc/rfc9110#section-11.1). Spaces before the scheme, between the scheme and the token, and after the token are ignored. Only spaces separate the scheme from the token: `Bearer<TAB>token` is a 401.
 
 `CHAT_RATE_LIMIT` is a whole number of requests per minute from 1 to 10000. The default is 10. Each token starts with a full bucket of that many requests and regains one every `60 / CHAT_RATE_LIMIT` seconds.
 
 ## Why
 
 - **Static tokens fit the callers this template has.** The API sits behind something the owner controls: a Next.js or Vite app's server, another service, or an AI worker. Those callers can keep a secret, so a shared token from the environment is enough, and it needs no database table, no login flow, and no token issuer.
-- **Constant-time comparison.** The presented token and every configured token are hashed with SHA-256, and the 32-byte digests are compared with `crypto/subtle.ConstantTimeCompare` over the whole list without stopping at a match. Hashing first means the comparison time does not depend on how long the configured tokens are. Measured with `go test -bench` on the template's `identify` function (since removed). One token costs 79 ns per request, 10 tokens cost 178 ns, and 100 tokens cost 1.1 µs. Those numbers are noise next to an AI call.
+- **Constant-time comparison.** The presented token and every configured token are hashed with SHA-256, and the 32-byte digests are compared with `crypto/subtle.ConstantTimeCompare` over the whole list without stopping at a match. Hashing first means the comparison time does not depend on how long the configured tokens are. Measured with `go test -run '^$' -bench Identify ./internal/http/`: one token costs 79 ns per request, 10 tokens cost 178 ns, and 100 tokens cost 1.1 µs. Those numbers are noise next to an AI call.
 - **The same 401 for every failure.** A caller that guesses tokens learns nothing from the response. The server logs each request's status and nothing about the token.
-- **Token bucket from `golang.org/x/time/rate` (v0.16.0, published 2026-08-19).** It is maintained by the Go team, has no dependencies, and its `Reservation.DelayFrom` gives the exact wait for `Retry-After`, so the header is computed rather than guessed. A hand-written bucket would be about 20 lines, but its refill arithmetic is easy to get wrong.
+- **Token bucket from `golang.org/x/time/rate` (v0.16.0, published 2026-08-19).** It is maintained by the Go team, has no dependencies, and is safe for concurrent use. `retryAfter` calls `AllowN`, and on a refusal computes the wait from `TokensAt` and the refill rate, so `Retry-After` is the real time until one request fits. A scan of every limit from 1 to 10000 per minute matched `ceil(60 / limit)` and allowed the request after exactly that wait. The first version reserved a request and cancelled it on refusal. Under concurrent refusals `Reservation.CancelAt` returns nothing once a later reservation exists, so 16,000 refused requests from 8 goroutines pushed the bucket thousands of requests into debt and locked the token out for about 8 hours. `TestRejectedRequestsDoNotUseUpTokens` guards against that.
 - **10 requests per minute by default.** One chat request can call the model up to 4 times (the tool loop in `internal/chat`), so the default caps one token at 40 model calls a minute. A person chatting sends a message every few seconds at most, so 10 covers a quick burst of follow-ups. Raise it for server-to-server callers that batch requests.
 - **Buckets live in a fixed slice, one per configured token.** The set of tokens is known at startup, so memory never grows with traffic, and nothing needs cleaning up.
 - **Production refuses to start without tokens.** A forgotten variable fails closed. A server that started open would spend the AI key for anyone who finds the URL.

@@ -4,7 +4,6 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"fmt"
-	"math"
 	"net/http"
 	"strconv"
 	"strings"
@@ -51,18 +50,22 @@ func (g *tokenGuard) protect(api huma.API, op *huma.Operation, perMinute int) {
 			_ = huma.WriteErr(api, ctx, http.StatusUnauthorized, "Send a valid API token in the Authorization header as Bearer <token>.")
 			return
 		}
-		now := g.now()
-		r := limiters[caller].ReserveN(now, 1)
-		if wait := r.DelayFrom(now); wait > 0 {
-			r.CancelAt(now)
-			seconds := int(math.Ceil(wait.Seconds()))
+		if seconds := retryAfter(limiters[caller], g.now()); seconds > 0 {
 			ctx.SetHeader("Retry-After", strconv.Itoa(seconds))
-			_ = huma.WriteErr(api, ctx, http.StatusTooManyRequests, fmt.Sprintf("Too many requests with this token. Try again in %d seconds.", seconds))
+			_ = huma.WriteErr(api, ctx, http.StatusTooManyRequests, fmt.Sprintf("Too many requests. Try again in %d seconds.", seconds))
 			return
 		}
 		next(ctx)
 	}
 	op.Middlewares = append(huma.Middlewares{check}, op.Middlewares...)
+}
+
+func retryAfter(lim *rate.Limiter, now time.Time) int {
+	if lim.AllowN(now, 1) {
+		return 0
+	}
+	wait := time.Duration((1 - lim.TokensAt(now)) / float64(lim.Limit()) * float64(time.Second))
+	return max(1, int((wait+time.Second-1)/time.Second))
 }
 
 func (g *tokenGuard) identify(header string) (int, bool) {

@@ -99,8 +99,9 @@ Checked 2026-12-09 (UTC) against go.dev and proxy.golang.org. Releases younger t
 | github.com/danielgtaylor/huma/v2 | v2.41.0 | v2.41.0 | 2026-11-17 | up to date |
 | github.com/fergusstrange/embedded-postgres/v2 | v2.0.1 | v2.0.1 | 2026-10-19 | up to date |
 | github.com/jackc/pgx/v5 | v5.13.0 | v5.13.0 | 2026-11-11 | up to date |
-| github.com/openai/openai-go/v3 | v3.111.0 | v3.111.0 | 2026-12-01 | up to date; new major github.com/openai/openai-go/v4 (latest v4.4.0; none old enough yet, v4.0.0 eligible 2026-12-09), read its migration guide first |
+| github.com/openai/openai-go/v3 | v3.111.0 | v3.111.0 | 2026-12-01 | up to date; new major github.com/openai/openai-go/v4 (latest v4.4.0; v4.0.0 is old enough), read its migration guide first |
 | github.com/pressly/goose/v3 | v3.30.2 | v3.30.2 | 2026-11-25 | up to date |
+| golang.org/x/time | v0.16.0 | v0.16.0 | 2026-08-19 | up to date |
 | golang.org/x/mod (tools/go.mod) | v0.43.0 | v0.44.0 | 2026-12-09 | wait: v0.44.0 is 0 days old, update after 2026-12-16 |
 | github.com/golangci/golangci-lint/v2 (tools/go.mod) | v2.15.0 | v2.16.0 | 2026-12-09 | wait: v2.16.0 is 0 days old, update after 2026-12-16 |
 | github.com/pressly/goose/v3 (tools/go.mod) | v3.30.2 | v3.30.2 | 2026-11-25 | up to date |

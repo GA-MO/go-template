@@ -149,3 +149,17 @@ func TestAuthRunsBeforeTheChatSetupCheck(t *testing.T) {
 		t.Errorf("status %d, want 401 before revealing that chat is not set up", r.status)
 	}
 }
+
+func TestChatChecksTokenThenLimitThenBody(t *testing.T) {
+	s := newServer(t, config.Production, true, withTokens(tokenA), func(d *apihttp.Deps) { d.ChatRateLimit = 1 })
+	bad := `{"messages":[]}`
+	if r := s.do("POST", "/chat", bad); r.status != http.StatusUnauthorized {
+		t.Errorf("bad body without token: status %d, want 401", r.status)
+	}
+	if r := s.do("POST", "/chat", bad, "Authorization", "Bearer "+tokenA); r.status != http.StatusUnprocessableEntity {
+		t.Errorf("bad body with token: status %d, want 422", r.status)
+	}
+	if r := s.do("POST", "/chat", hello, "Authorization", "Bearer "+tokenA); r.status != http.StatusTooManyRequests {
+		t.Errorf("after a 422 used the only request: status %d, want 429", r.status)
+	}
+}
