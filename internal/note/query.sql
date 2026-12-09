@@ -28,3 +28,7 @@ select * from notes
 where strpos(lower(title || ' ' || body), lower(@query::text)) > 0
 order by id desc
 limit @row_limit;
+
+-- name: CountSearchNotes :one
+select count(*) from notes
+where strpos(lower(title || ' ' || body), lower(@query::text)) > 0;

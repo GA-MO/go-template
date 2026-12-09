@@ -3,7 +3,7 @@
 Starter for Go HTTP APIs: client projects and AI backends. Copy it, rename the module, and you have CRUD with Postgres, a streaming AI chat endpoint, an OpenAPI file for the frontend, and one command that checks everything.
 
 - Go 1.27 · Huma v2 on `net/http` · pgx v5 + sqlc + goose · Postgres 18 · `log/slog`
-- OpenAI-compatible chat over SSE (OpenRouter by default) with a tool registry
+- OpenAI-compatible chat (OpenRouter by default) with a tool registry, streamed in the AI SDK UI message stream protocol so `useChat` from `@ai-sdk/react` works with no adapter
 - Real Postgres in tests and dev without Docker
 - Lint rule that keeps the web framework out of feature code
 - Every choice explained in [`docs/decisions`](docs/decisions/README.md). For AI agents: [`AGENTS.md`](AGENTS.md).
@@ -11,7 +11,8 @@ Starter for Go HTTP APIs: client projects and AI backends. Copy it, rename the m
 ## Requirements
 
 - Go 1.24 or newer on the PATH. The `toolchain` line in `go.mod` downloads Go 1.27.5 automatically.
-- Internet on the first run (Go modules, tool builds, Postgres binaries). Nothing else: no Docker, no Postgres install, no brew packages.
+- [Bun](https://bun.sh) 1.4 or newer, for `make contract` only: it runs the real AI SDK against `POST /chat`. The API itself does not need it.
+- Internet on the first run (Go modules, tool builds, Postgres binaries, the AI SDK for `make contract`). Nothing else: no Docker, no Postgres install.
 
 ## Start a new project
 
@@ -39,7 +40,7 @@ make dev
 ```sh
 curl -s localhost:8080/notes -H 'content-type: application/json' -d '{"title":"Groceries","body":"milk"}'
 curl -s 'localhost:8080/notes?limit=20'
-curl -N localhost:8080/chat -H 'content-type: application/json' -d '{"messages":[{"role":"user","content":"find milk"}]}'
+curl -N localhost:8080/chat -H 'content-type: application/json' -d '{"messages":[{"id":"m1","role":"user","parts":[{"type":"text","text":"find milk"}]}]}'
 ```
 
 Bad input returns RFC 9457 problem details:
@@ -56,7 +57,9 @@ Bad input returns RFC 9457 problem details:
 | `make build` | Build `bin/api` |
 | `make test` | All tests with the race detector, against real Postgres |
 | `make lint` | golangci-lint on the app and `tools/` |
-| `make check` | verify + lint + layer proof + spec and sqlc drift + test + govulncheck. Run before every push. |
+| `make check` | verify + lint + layer proof + spec and sqlc drift + test + AI SDK contract + govulncheck. Run before every push. |
+| `make contract` | Check `POST /chat` against the AI SDK pinned in `tools/uistream`: the recorded fixtures still match it, and its `Chat` (what `useChat` wraps) reads two turns from the server |
+| `make fixtures` | Re-record `internal/http/testdata/aisdk` from the pinned AI SDK after bumping it |
 | `make check:latest` | Compare every dependency with what is published and rewrite the table below |
 | `make openapi` | Regenerate `api/openapi.yaml` after changing routes |
 | `make sqlc` | Regenerate query code after changing `query.sql` or migrations |
@@ -118,5 +121,6 @@ Checked 2026-12-09 (UTC) against go.dev and proxy.golang.org. Releases younger t
    - Go: `go mod edit -toolchain=go1.27.x`, and the same in `tools/go.mod`.
    - Postgres in dev and tests follows `embedded-postgres/v2`; bumping it bumps Postgres. A new Postgres major cannot open old dev data: delete `.data/postgres` after that bump.
 3. Read the changelog of anything that moved a minor or major version. A row that says `new major` needs its migration guide.
-4. Run `make sqlc openapi`, then `make check`.
-5. Run `make check:latest` again so the table records the new versions, and commit.
+4. The AI SDK in `tools/uistream/package.json` (`ai`, `@ai-sdk/provider`, `zod`) follows the bun template, not this table: bump it to the version the bun template uses, run `cd tools/uistream && bun install`, then `make fixtures` and review the diff in `internal/http/testdata/aisdk`. A changed chunk means `internal/http/chat.go` must change too ([ADR 0012](docs/decisions/0012-ai-sdk-ui-message-stream.md)).
+5. Run `make sqlc openapi`, then `make check`.
+6. Run `make check:latest` again so the table records the new versions, and commit.

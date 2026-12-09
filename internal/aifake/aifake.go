@@ -10,7 +10,11 @@ import (
 )
 
 type Server struct {
-	Delay time.Duration
+	Delay       time.Duration
+	ToolName    string
+	Arguments   string
+	KeepCalling bool
+	FailMidway  bool
 
 	mu       sync.Mutex
 	requests []Request
@@ -28,14 +32,35 @@ type Request struct {
 }
 
 type Message struct {
-	Role    string          `json:"role"`
-	Content json.RawMessage `json:"content"`
+	Role       string          `json:"role"`
+	Content    json.RawMessage `json:"content"`
+	ToolCallID string          `json:"tool_call_id"`
+	ToolCalls  []struct {
+		ID       string `json:"id"`
+		Function struct {
+			Name      string `json:"name"`
+			Arguments string `json:"arguments"`
+		} `json:"function"`
+	} `json:"tool_calls"`
 }
 
 func (m Message) Text() string {
 	var s string
 	if json.Unmarshal(m.Content, &s) == nil {
 		return s
+	}
+	var parts []struct {
+		Type string `json:"type"`
+		Text string `json:"text"`
+	}
+	if json.Unmarshal(m.Content, &parts) == nil {
+		var texts []string
+		for _, p := range parts {
+			if p.Type == "text" {
+				texts = append(texts, p.Text)
+			}
+		}
+		return strings.Join(texts, " ")
 	}
 	return string(m.Content)
 }
@@ -63,35 +88,47 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "text/event-stream")
 	last := req.Messages[len(req.Messages)-1]
-	if last.Role == "tool" || len(req.Tools) == 0 {
+	if len(req.Tools) == 0 || last.Role == "tool" && !s.KeepCalling {
 		s.reply(w, r, last.Text())
 		return
 	}
-	s.callTool(w, r, req.Tools[0].Function.Name, last.Text())
+	name, args := s.ToolName, s.Arguments
+	if name == "" {
+		name = req.Tools[0].Function.Name
+	}
+	if args == "" {
+		b, err := json.Marshal(map[string]any{"query": lastWord(last.Text())})
+		if err != nil {
+			return
+		}
+		args = string(b)
+	}
+	s.callTool(w, r, name, fmt.Sprintf("call_%d", len(req.Messages)), args)
 }
 
-func (s *Server) callTool(w http.ResponseWriter, r *http.Request, name, query string) {
-	args, err := json.Marshal(map[string]any{"query": lastWord(query)})
-	if err != nil {
-		return
-	}
+func (s *Server) callTool(w http.ResponseWriter, r *http.Request, name, id, args string) {
 	half := len(args) / 2
 	s.send(w, r, map[string]any{"tool_calls": []any{map[string]any{
-		"index": 0, "id": "call_1", "type": "function",
-		"function": map[string]any{"name": name, "arguments": string(args[:half])},
+		"index": 0, "id": id, "type": "function",
+		"function": map[string]any{"name": name, "arguments": args[:half]},
 	}}}, nil)
 	s.send(w, r, map[string]any{"tool_calls": []any{map[string]any{
-		"index": 0, "function": map[string]any{"arguments": string(args[half:])},
+		"index": 0, "function": map[string]any{"arguments": args[half:]},
 	}}}, nil)
 	s.finish(w, r, "tool_calls")
 }
 
 func (s *Server) reply(w http.ResponseWriter, r *http.Request, toolResult string) {
 	text := "This is the fake model. The tool returned: " + toolResult
+	sent := 0
 	for word := range strings.SplitAfterSeq(text, " ") {
+		if s.FailMidway && sent == 3 {
+			panic(http.ErrAbortHandler)
+		}
 		if !s.send(w, r, map[string]any{"content": word}, nil) {
 			return
 		}
+		sent++
 	}
 	s.finish(w, r, "stop")
 }

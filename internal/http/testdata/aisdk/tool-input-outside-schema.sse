@@ -1,0 +1,38 @@
+cache-control: no-cache
+connection: keep-alive
+content-type: text/event-stream
+x-accel-buffering: no
+x-vercel-ai-ui-message-stream: v1
+
+data: {"type":"start"}
+
+data: {"type":"start-step"}
+
+data: {"type":"tool-input-start","toolCallId":"call-1","toolName":"searchNotes"}
+
+data: {"type":"tool-input-delta","toolCallId":"call-1","inputTextDelta":"{\"query\":\"\","}
+
+data: {"type":"tool-input-delta","toolCallId":"call-1","inputTextDelta":"\"limit\":500}"}
+
+data: {"type":"tool-input-error","toolCallId":"call-1","toolName":"searchNotes","input":{"query":"","limit":500},"errorText":"The assistant called searchNotes with input outside its schema."}
+
+data: {"type":"finish-step"}
+
+data: {"type":"start-step"}
+
+data: {"type":"text-start","id":"t1"}
+
+data: {"type":"text-delta","id":"t1","delta":"You need "}
+
+data: {"type":"text-delta","id":"t1","delta":"milk "}
+
+data: {"type":"text-delta","id":"t1","delta":"and eggs."}
+
+data: {"type":"text-end","id":"t1"}
+
+data: {"type":"finish-step"}
+
+data: {"type":"finish","finishReason":"stop"}
+
+data: [DONE]
+

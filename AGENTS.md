@@ -20,6 +20,7 @@ Go 1.27 HTTP API template: Huma v2 on `net/http`, Postgres through pgx + sqlc + 
 | `internal/aifake` | Scripted OpenAI-compatible streaming server for tests and `make dev`. |
 | `api/openapi.yaml` | Generated contract for the frontend. Commit it. |
 | `tools/` | Separate module that pins golangci-lint, sqlc, goose, govulncheck and `checklatest`. |
+| `tools/uistream` | Bun project pinning the AI SDK the bun template uses. `make contract` runs its `Chat` against `POST /chat`; `make fixtures` records `internal/http/testdata/aisdk`. |
 | `docs/decisions` | Why each library and pattern was chosen. Read before swapping one. |
 
 ## Rules
@@ -31,6 +32,7 @@ Go 1.27 HTTP API template: Huma v2 on `net/http`, Postgres through pgx + sqlc + 
 - Unknown errors become a 500 through `internalError`, which logs the cause and hides it from the client. Never return a raw error from a handler: Huma would put its text in the response.
 - No comments in code. Names and tests carry the meaning. Generated files and directives (`//go:build`, `//go:embed`, goose annotations) are the exception.
 - JSON field names are camelCase so the generated TypeScript types read naturally.
+- `POST /chat` speaks the AI SDK UI message stream (ADR 0012). Any change to its request or stream must keep `make contract` green; never hand-edit `internal/http/testdata/aisdk`.
 - Conventions for names and tests: `docs/conventions.md`.
 
 ## Commands

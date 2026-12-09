@@ -79,12 +79,23 @@ func (s *Service) Delete(ctx context.Context, id uuid.UUID) error {
 	return nil
 }
 
-func (s *Service) Search(ctx context.Context, query string, limit int) ([]Note, error) {
+type SearchResult struct {
+	Notes []Note
+	Total int
+}
+
+func (s *Service) Search(ctx context.Context, query string, limit int) (SearchResult, error) {
 	notes, err := s.q.SearchNotes(ctx, SearchNotesParams{Query: query, RowLimit: int32(limit)})
 	if err != nil {
-		return nil, fmt.Errorf("search notes: %w", err)
+		return SearchResult{}, fmt.Errorf("search notes: %w", err)
 	}
-	return notes, nil
+	total := int64(len(notes))
+	if len(notes) == limit {
+		if total, err = s.q.CountSearchNotes(ctx, query); err != nil {
+			return SearchResult{}, fmt.Errorf("count notes: %w", err)
+		}
+	}
+	return SearchResult{Notes: notes, Total: int(total)}, nil
 }
 
 func notFound(err error, op string) error {

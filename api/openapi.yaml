@@ -1,45 +1,31 @@
 components:
   schemas:
-    ChatMessage:
-      additionalProperties: false
-      properties:
-        content:
-          maxLength: 8000
-          minLength: 1
-          type: string
-        role:
-          enum:
-            - user
-            - assistant
-          type: string
-      required:
-        - role
-        - content
-      type: object
     ChatRequest:
       additionalProperties: false
       properties:
+        id:
+          description: Chat ID that useChat sends. The server does not store chats, so it ignores it.
+          maxLength: 200
+          type: string
+        messageId:
+          description: Sent by useChat when it regenerates a message. Ignored.
+          maxLength: 200
+          type: string
         messages:
-          description: The conversation so far, oldest first. The last message must come from the user.
+          description: The messages array that useChat from @ai-sdk/react keeps, oldest first.
           items:
-            $ref: "#/components/schemas/ChatMessage"
-          maxItems: 50
+            $ref: "#/components/schemas/UiMessage"
+          maxItems: 100
           minItems: 1
           type: array
-      required:
-        - messages
-      type: object
-    DeltaEvent:
-      additionalProperties: false
-      properties:
-        text:
-          description: Next piece of the answer. Append it to what you have.
+        trigger:
+          description: "Sent by useChat. Ignored: the answer always continues the messages as sent."
+          enum:
+            - submit-message
+            - regenerate-message
           type: string
       required:
-        - text
-      type: object
-    DoneEvent:
-      additionalProperties: false
+        - messages
       type: object
     ErrorDetail:
       additionalProperties: false
@@ -52,14 +38,6 @@ components:
           type: string
         value:
           description: The value at the given location
-      type: object
-    ErrorEvent:
-      additionalProperties: false
-      properties:
-        message:
-          type: string
-      required:
-        - message
       type: object
     ErrorModel:
       additionalProperties: false
@@ -167,21 +145,38 @@ components:
       required:
         - title
       type: object
-    ToolEvent:
-      additionalProperties: false
+    UiMessage:
+      additionalProperties: true
       properties:
-        arguments:
-          description: JSON arguments the model passed to the tool.
-          examples:
-            - "{\"query\":\"milk\"}"
+        id:
+          maxLength: 100
+          minLength: 1
           type: string
-        name:
-          examples:
-            - search_notes
+        metadata: {}
+        parts:
+          items:
+            additionalProperties: true
+            description: "An AI SDK UI message part. Accepted types: text, reasoning, step-start, file, reasoning-file and tool-<name>. File parts take only a base64 data URL."
+            properties:
+              type:
+                examples:
+                  - text
+                type: string
+            required:
+              - type
+            type: object
+          maxItems: 50
+          minItems: 1
+          type: array
+        role:
+          enum:
+            - user
+            - assistant
           type: string
       required:
-        - name
-        - arguments
+        - id
+        - role
+        - parts
       type: object
   securitySchemes:
     bearer:
@@ -195,7 +190,7 @@ openapi: 3.1.0
 paths:
   /chat:
     post:
-      description: Streams Server-Sent Events. Read delta events until done; an error event means the answer stopped early.
+      description: Streams an AI SDK UI message stream as Server-Sent Events. Send the messages array that useChat from @ai-sdk/react keeps.
       operationId: chat
       requestBody:
         content:
@@ -208,92 +203,16 @@ paths:
           content:
             text/event-stream:
               schema:
-                description: Each oneOf object in the array represents one possible Server Sent Events (SSE) message, serialized as UTF-8 text according to the SSE specification.
-                items:
-                  oneOf:
-                    - properties:
-                        data:
-                          $ref: "#/components/schemas/DeltaEvent"
-                        event:
-                          const: delta
-                          description: The event name.
-                          type: string
-                        id:
-                          description: The event ID.
-                          oneOf:
-                            - type: integer
-                            - type: string
-                        retry:
-                          description: The retry time in milliseconds.
-                          type: integer
-                      required:
-                        - data
-                        - event
-                      title: Event delta
-                      type: object
-                    - properties:
-                        data:
-                          $ref: "#/components/schemas/DoneEvent"
-                        event:
-                          const: done
-                          description: The event name.
-                          type: string
-                        id:
-                          description: The event ID.
-                          oneOf:
-                            - type: integer
-                            - type: string
-                        retry:
-                          description: The retry time in milliseconds.
-                          type: integer
-                      required:
-                        - data
-                        - event
-                      title: Event done
-                      type: object
-                    - properties:
-                        data:
-                          $ref: "#/components/schemas/ErrorEvent"
-                        event:
-                          const: error
-                          description: The event name.
-                          type: string
-                        id:
-                          description: The event ID.
-                          oneOf:
-                            - type: integer
-                            - type: string
-                        retry:
-                          description: The retry time in milliseconds.
-                          type: integer
-                      required:
-                        - data
-                        - event
-                      title: Event error
-                      type: object
-                    - properties:
-                        data:
-                          $ref: "#/components/schemas/ToolEvent"
-                        event:
-                          const: tool
-                          description: The event name.
-                          type: string
-                        id:
-                          description: The event ID.
-                          oneOf:
-                            - type: integer
-                            - type: string
-                        retry:
-                          description: The retry time in milliseconds.
-                          type: integer
-                      required:
-                        - data
-                        - event
-                      title: Event tool
-                      type: object
-                title: Server Sent Events
-                type: array
-          description: OK
+                description: "data: lines, each one JSON UI message chunk, ending with data: [DONE]."
+                type: string
+          description: "AI SDK UI message stream (x-vercel-ai-ui-message-stream: v1). Read it with useChat from @ai-sdk/react, or readUIMessageStream from ai."
+          headers:
+            x-vercel-ai-ui-message-stream:
+              description: Stream protocol version. Always v1.
+              schema:
+                enum:
+                  - v1
+                type: string
         "401":
           content:
             application/problem+json:
@@ -332,7 +251,7 @@ paths:
           description: Service Unavailable
       security:
         - bearer: []
-      summary: Chat with the notes assistant
+      summary: Chat with an assistant that can search notes
       tags:
         - AI
   /healthz:

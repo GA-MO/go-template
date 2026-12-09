@@ -14,7 +14,7 @@ import (
 const (
 	tokenA = "token-a-0123456789abcdef"
 	tokenB = "token-b-0123456789abcdef"
-	hello  = `{"messages":[{"role":"user","content":"hi"}]}`
+	hello  = `{"messages":[{"id":"m1","role":"user","parts":[{"type":"text","text":"hi"}]}]}`
 )
 
 func withTokens(raw string) func(*apihttp.Deps) {
@@ -152,7 +152,7 @@ func TestAuthRunsBeforeTheChatSetupCheck(t *testing.T) {
 
 func TestChatChecksTokenThenLimitThenBody(t *testing.T) {
 	s := newServer(t, config.Production, true, withTokens(tokenA), func(d *apihttp.Deps) { d.ChatRateLimit = 1 })
-	bad := `{"messages":[]}`
+	bad := `{"messages":[{"id":"m1","role":"user","parts":[{"type":"video"}]}]}`
 	if r := s.do("POST", "/chat", bad); r.status != http.StatusUnauthorized {
 		t.Errorf("bad body without token: status %d, want 401", r.status)
 	}

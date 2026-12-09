@@ -1,0 +1,13 @@
+{
+  "name": "uistream",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "fixtures": "bun fixtures.ts"
+  },
+  "dependencies": {
+    "@ai-sdk/provider": "4.0.40",
+    "ai": "7.0.187",
+    "zod": "4.6.7"
+  }
+}

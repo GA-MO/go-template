@@ -1,0 +1,82 @@
+cache-control: no-cache
+connection: keep-alive
+content-type: text/event-stream
+x-accel-buffering: no
+x-vercel-ai-ui-message-stream: v1
+
+data: {"type":"start"}
+
+data: {"type":"start-step"}
+
+data: {"type":"tool-input-start","toolCallId":"call-0","toolName":"searchNotes"}
+
+data: {"type":"tool-input-delta","toolCallId":"call-0","inputTextDelta":"{\"query\""}
+
+data: {"type":"tool-input-delta","toolCallId":"call-0","inputTextDelta":":\"milk\"}"}
+
+data: {"type":"tool-input-available","toolCallId":"call-0","toolName":"searchNotes","input":{"query":"milk","limit":5}}
+
+data: {"type":"tool-output-available","toolCallId":"call-0","output":{"total":1,"notes":[{"id":"n1","title":"Groceries","excerpt":"milk and eggs"}]}}
+
+data: {"type":"finish-step"}
+
+data: {"type":"start-step"}
+
+data: {"type":"tool-input-start","toolCallId":"call-1","toolName":"searchNotes"}
+
+data: {"type":"tool-input-delta","toolCallId":"call-1","inputTextDelta":"{\"query\""}
+
+data: {"type":"tool-input-delta","toolCallId":"call-1","inputTextDelta":":\"milk\"}"}
+
+data: {"type":"tool-input-available","toolCallId":"call-1","toolName":"searchNotes","input":{"query":"milk","limit":5}}
+
+data: {"type":"tool-output-available","toolCallId":"call-1","output":{"total":1,"notes":[{"id":"n1","title":"Groceries","excerpt":"milk and eggs"}]}}
+
+data: {"type":"finish-step"}
+
+data: {"type":"start-step"}
+
+data: {"type":"tool-input-start","toolCallId":"call-2","toolName":"searchNotes"}
+
+data: {"type":"tool-input-delta","toolCallId":"call-2","inputTextDelta":"{\"query\""}
+
+data: {"type":"tool-input-delta","toolCallId":"call-2","inputTextDelta":":\"milk\"}"}
+
+data: {"type":"tool-input-available","toolCallId":"call-2","toolName":"searchNotes","input":{"query":"milk","limit":5}}
+
+data: {"type":"tool-output-available","toolCallId":"call-2","output":{"total":1,"notes":[{"id":"n1","title":"Groceries","excerpt":"milk and eggs"}]}}
+
+data: {"type":"finish-step"}
+
+data: {"type":"start-step"}
+
+data: {"type":"tool-input-start","toolCallId":"call-3","toolName":"searchNotes"}
+
+data: {"type":"tool-input-delta","toolCallId":"call-3","inputTextDelta":"{\"query\""}
+
+data: {"type":"tool-input-delta","toolCallId":"call-3","inputTextDelta":":\"milk\"}"}
+
+data: {"type":"tool-input-available","toolCallId":"call-3","toolName":"searchNotes","input":{"query":"milk","limit":5}}
+
+data: {"type":"tool-output-available","toolCallId":"call-3","output":{"total":1,"notes":[{"id":"n1","title":"Groceries","excerpt":"milk and eggs"}]}}
+
+data: {"type":"finish-step"}
+
+data: {"type":"start-step"}
+
+data: {"type":"tool-input-start","toolCallId":"call-4","toolName":"searchNotes"}
+
+data: {"type":"tool-input-delta","toolCallId":"call-4","inputTextDelta":"{\"query\""}
+
+data: {"type":"tool-input-delta","toolCallId":"call-4","inputTextDelta":":\"milk\"}"}
+
+data: {"type":"tool-input-available","toolCallId":"call-4","toolName":"searchNotes","input":{"query":"milk","limit":5}}
+
+data: {"type":"tool-output-available","toolCallId":"call-4","output":{"total":1,"notes":[{"id":"n1","title":"Groceries","excerpt":"milk and eggs"}]}}
+
+data: {"type":"finish-step"}
+
+data: {"type":"finish","finishReason":"tool-calls"}
+
+data: [DONE]
+

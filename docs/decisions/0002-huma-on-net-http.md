@@ -11,7 +11,7 @@ HTTP uses Huma v2 (`github.com/danielgtaylor/huma/v2`) with the `humago` adapter
 - OpenAPI from code: "Described by OpenAPI 3.1 & JSON Schema" ([huma.rocks](https://huma.rocks/)). The frontend contract (ADR 0007) comes for free.
 - Validation from struct tags: "Go struct tags are used to annotate inputs/output structs with information that gets turned into JSON Schema" ([Request Validation](https://huma.rocks/features/request-validation/)). The tests in `internal/http/api_test.go` show `minLength`, `maximum`, `enum`, `format: uuid` and unknown-field rejection working with no handler code.
 - Errors follow RFC 9457: "Errors use RFC 9457 Problem Details for HTTP APIs with a content type like `application/problem+json`" ([Response Errors](https://huma.rocks/features/response-errors/)).
-- SSE is built in and "documents the event types and data structures in the OpenAPI spec if you provide a mapping" ([SSE](https://huma.rocks/features/server-sent-events-sse/)). `POST /chat` uses it.
+- Streaming works through `huma.StreamResponse`, which hands the handler the raw writer. `POST /chat` uses it to write the AI SDK UI message stream ([ADR 0012](0012-ai-sdk-ui-message-stream.md)). Huma's own `sse` package names every event (`event: delta`), which that protocol does not use.
 - Router-agnostic: adapters for BunRouter, chi, Echo, Fiber, gin, `http.ServeMux`, gorilla/mux and httprouter ([BYOR](https://huma.rocks/features/bring-your-own-router/)). Starting on `net/http` keeps the option open.
 - Huma code in the binary is small: its symbols add up to 0.26 MB of the 44 MB binary (measured with `go tool nm -size`).
 

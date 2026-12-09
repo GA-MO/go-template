@@ -120,8 +120,25 @@ func TestSearchMatchesTitleOrBodyLiterally(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(got) != want {
-			t.Errorf("Search(%q) = %d notes, want %d", query, len(got), want)
+		if len(got.Notes) != want || got.Total != want {
+			t.Errorf("Search(%q) = %d notes, total %d, want %d", query, len(got.Notes), got.Total, want)
 		}
+	}
+}
+
+func TestSearchCountsMatchesBeyondTheLimit(t *testing.T) {
+	ctx := context.Background()
+	notes := note.NewService(pgtest.Pool(t))
+	for _, title := range []string{"milk 1", "milk 2", "milk 3", "bread"} {
+		if _, err := notes.Create(ctx, note.Draft{Title: title}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := notes.Search(ctx, "milk", 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Notes) != 2 || got.Total != 3 || got.Notes[0].Title != "milk 3" {
+		t.Errorf("got %d notes, total %d, first %q", len(got.Notes), got.Total, got.Notes[0].Title)
 	}
 }

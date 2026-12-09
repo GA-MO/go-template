@@ -2,9 +2,12 @@ package chat
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
+	"strings"
 
 	"github.com/openai/openai-go/v3"
 	"github.com/openai/openai-go/v3/option"
@@ -13,8 +16,8 @@ import (
 )
 
 const (
-	systemPrompt = "You are the assistant inside a notes app. Use search_notes before answering anything about the user's notes. Answer in the user's language and keep it short."
-	maxRounds    = 4
+	instructions = "You help the user find and summarise their notes. Call searchNotes before answering questions about notes. Answer in the language the user writes."
+	MaxSteps     = 5
 )
 
 type Role string
@@ -25,40 +28,119 @@ const (
 )
 
 type Message struct {
-	Role    Role
-	Content string
+	Role  Role
+	Parts []Part
 }
+
+type Part interface{ part() }
+
+type Text struct{ Text string }
+
+type File struct {
+	MediaType string
+	Filename  string
+	URL       string
+}
+
+type StepBoundary struct{}
+
+type ToolUse struct {
+	CallID string
+	Name   string
+	Input  json.RawMessage
+	Result ToolResult
+}
+
+type ToolResult interface{ toolResult() }
+
+type ToolOutput struct{ JSON json.RawMessage }
+
+type ToolError struct{ Text string }
+
+func (Text) part()         {}
+func (File) part()         {}
+func (StepBoundary) part() {}
+func (ToolUse) part()      {}
+
+func (ToolOutput) toolResult() {}
+func (ToolError) toolResult()  {}
+
+type FinishReason string
+
+const (
+	FinishStop          FinishReason = "stop"
+	FinishLength        FinishReason = "length"
+	FinishContentFilter FinishReason = "content-filter"
+	FinishToolCalls     FinishReason = "tool-calls"
+	FinishOther         FinishReason = "other"
+)
 
 type Event interface{ event() }
 
-type Delta struct{ Text string }
+type StepStarted struct{}
 
-type ToolCall struct {
-	Name      string
-	Arguments string
+type TextStarted struct{ ID string }
+
+type TextDelta struct{ ID, Text string }
+
+type TextEnded struct{ ID string }
+
+type ToolInputStarted struct{ CallID, Name string }
+
+type ToolInputDelta struct{ CallID, Text string }
+
+type ToolCalled struct {
+	CallID, Name string
+	Input        json.RawMessage
 }
 
-type Done struct{}
+type ToolInputRejected struct {
+	CallID, Name string
+	Input        json.RawMessage
+	KnownTool    bool
+}
 
-func (Delta) event()    {}
-func (ToolCall) event() {}
-func (Done) event()     {}
+type ToolReturned struct {
+	CallID string
+	Output json.RawMessage
+}
+
+type ToolFailed struct{ CallID string }
+
+type StepFinished struct{}
+
+type Finished struct{ Reason FinishReason }
+
+func (StepStarted) event()       {}
+func (TextStarted) event()       {}
+func (TextDelta) event()         {}
+func (TextEnded) event()         {}
+func (ToolInputStarted) event()  {}
+func (ToolInputDelta) event()    {}
+func (ToolCalled) event()        {}
+func (ToolInputRejected) event() {}
+func (ToolReturned) event()      {}
+func (ToolFailed) event()        {}
+func (StepFinished) event()      {}
+func (Finished) event()          {}
 
 type Client struct {
 	completions openai.ChatCompletionService
 	model       string
-	tools       toolset
+	notes       NoteSearcher
+	logger      *slog.Logger
 }
 
-func New(cfg config.AI, notes NoteSearcher) *Client {
+func New(cfg config.AI, notes NoteSearcher, logger *slog.Logger) *Client {
 	return &Client{
 		completions: openai.NewChatCompletionService(
 			option.WithBaseURL(cfg.BaseURL),
 			option.WithAPIKey(cfg.APIKey),
 			option.WithHTTPClient(&http.Client{}),
 		),
-		model: cfg.Model,
-		tools: newToolset(notes),
+		model:  cfg.Model,
+		notes:  notes,
+		logger: logger,
 	}
 }
 
@@ -66,65 +148,236 @@ func (c *Client) Stream(ctx context.Context, history []Message, emit func(Event)
 	params := openai.ChatCompletionNewParams{
 		Model:    c.model,
 		Messages: toParams(history),
-		Tools:    c.tools.params(),
+		Tools:    toolParams(),
 	}
-
-	for range maxRounds {
-		reply, err := c.streamRound(ctx, params, emit)
+	for step := range MaxSteps {
+		reply, reason, err := c.streamStep(ctx, step, params, emit)
 		if err != nil {
 			return err
 		}
 		if len(reply.ToolCalls) == 0 {
-			return emit(Done{})
+			if err := emit(StepFinished{}); err != nil {
+				return err
+			}
+			return emit(Finished{Reason: reason})
 		}
 		params.Messages = append(params.Messages, reply.ToParam())
 		for _, call := range reply.ToolCalls {
-			if err := emit(ToolCall{Name: call.Function.Name, Arguments: call.Function.Arguments}); err != nil {
-				return err
-			}
-			result, err := c.tools.run(ctx, call.Function.Name, call.Function.Arguments)
+			result, err := c.callTool(ctx, call, emit)
 			if err != nil {
 				return err
 			}
 			params.Messages = append(params.Messages, openai.ToolMessage(result, call.ID))
 		}
+		if err := emit(StepFinished{}); err != nil {
+			return err
+		}
 	}
-	return fmt.Errorf("model still calling tools after %d rounds", maxRounds)
+	return emit(Finished{Reason: FinishToolCalls})
 }
 
-func (c *Client) streamRound(ctx context.Context, params openai.ChatCompletionNewParams, emit func(Event) error) (openai.ChatCompletionMessage, error) {
+func (c *Client) streamStep(ctx context.Context, step int, params openai.ChatCompletionNewParams, emit func(Event) error) (openai.ChatCompletionMessage, FinishReason, error) {
+	if err := emit(StepStarted{}); err != nil {
+		return openai.ChatCompletionMessage{}, "", err
+	}
 	stream := c.completions.NewStreaming(ctx, params)
 	defer stream.Close()
 
+	textID := fmt.Sprintf("text-%d", step)
+	textOpen := false
+	callIDs := map[int64]string{}
 	var acc openai.ChatCompletionAccumulator
 	for stream.Next() {
 		chunk := stream.Current()
 		acc.AddChunk(chunk)
-		if len(chunk.Choices) > 0 && chunk.Choices[0].Delta.Content != "" {
-			if err := emit(Delta{Text: chunk.Choices[0].Delta.Content}); err != nil {
-				return openai.ChatCompletionMessage{}, err
+		if len(chunk.Choices) == 0 {
+			continue
+		}
+		delta := chunk.Choices[0].Delta
+		if delta.Content != "" {
+			if !textOpen {
+				textOpen = true
+				if err := emit(TextStarted{ID: textID}); err != nil {
+					return openai.ChatCompletionMessage{}, "", err
+				}
+			}
+			if err := emit(TextDelta{ID: textID, Text: delta.Content}); err != nil {
+				return openai.ChatCompletionMessage{}, "", err
+			}
+		}
+		for _, tc := range delta.ToolCalls {
+			id, started := callIDs[tc.Index]
+			if !started && tc.ID != "" {
+				id = tc.ID
+				callIDs[tc.Index] = id
+				if err := emit(ToolInputStarted{CallID: id, Name: tc.Function.Name}); err != nil {
+					return openai.ChatCompletionMessage{}, "", err
+				}
+			}
+			if id != "" && tc.Function.Arguments != "" {
+				if err := emit(ToolInputDelta{CallID: id, Text: tc.Function.Arguments}); err != nil {
+					return openai.ChatCompletionMessage{}, "", err
+				}
 			}
 		}
 	}
 	if err := stream.Err(); err != nil {
-		return openai.ChatCompletionMessage{}, fmt.Errorf("model stream: %w", err)
+		return openai.ChatCompletionMessage{}, "", fmt.Errorf("model stream: %w", err)
 	}
 	if len(acc.Choices) == 0 {
-		return openai.ChatCompletionMessage{}, errors.New("model stream ended without a reply")
+		return openai.ChatCompletionMessage{}, "", errors.New("model stream ended without a reply")
 	}
-	return acc.Choices[0].Message, nil
+	if textOpen {
+		if err := emit(TextEnded{ID: textID}); err != nil {
+			return openai.ChatCompletionMessage{}, "", err
+		}
+	}
+	return acc.Choices[0].Message, finishReason(acc.Choices[0].FinishReason), nil
+}
+
+func (c *Client) callTool(ctx context.Context, call openai.ChatCompletionMessageToolCallUnion, emit func(Event) error) (string, error) {
+	name, raw := call.Function.Name, call.Function.Arguments
+	t, known := tools[name]
+	var in toolInput
+	err := fmt.Errorf("no tool named %q", name)
+	if known {
+		in, err = t.parse([]byte(raw))
+	}
+	if err != nil {
+		input := json.RawMessage(raw)
+		if !json.Valid(input) {
+			input, _ = json.Marshal(raw)
+		}
+		if err := emit(ToolInputRejected{CallID: call.ID, Name: name, Input: input, KnownTool: known}); err != nil {
+			return "", err
+		}
+		return errorJSON(err.Error()), nil
+	}
+
+	normalized, err := json.Marshal(in)
+	if err != nil {
+		return "", fmt.Errorf("tool %s: encode input: %w", name, err)
+	}
+	if err := emit(ToolCalled{CallID: call.ID, Name: name, Input: normalized}); err != nil {
+		return "", err
+	}
+	out, err := in.run(ctx, c.notes)
+	if err == nil {
+		var encoded []byte
+		if encoded, err = json.Marshal(out); err == nil {
+			return string(encoded), emit(ToolReturned{CallID: call.ID, Output: encoded})
+		}
+	}
+	if ctx.Err() != nil {
+		return "", ctx.Err()
+	}
+	c.logger.ErrorContext(ctx, "tool failed", "tool", name, "err", err)
+	if err := emit(ToolFailed{CallID: call.ID}); err != nil {
+		return "", err
+	}
+	return errorJSON("the tool failed, tell the user to try again later"), nil
+}
+
+func errorJSON(msg string) string {
+	out, _ := json.Marshal(map[string]string{"error": msg})
+	return string(out)
+}
+
+func finishReason(r string) FinishReason {
+	switch r {
+	case "stop":
+		return FinishStop
+	case "length":
+		return FinishLength
+	case "content_filter":
+		return FinishContentFilter
+	case "tool_calls", "function_call":
+		return FinishToolCalls
+	}
+	return FinishOther
 }
 
 func toParams(history []Message) []openai.ChatCompletionMessageParamUnion {
-	msgs := make([]openai.ChatCompletionMessageParamUnion, 0, len(history)+1)
-	msgs = append(msgs, openai.SystemMessage(systemPrompt))
+	msgs := []openai.ChatCompletionMessageParamUnion{openai.SystemMessage(instructions)}
 	for _, m := range history {
 		switch m.Role {
 		case User:
-			msgs = append(msgs, openai.UserMessage(m.Content))
+			msgs = append(msgs, userParam(m.Parts))
 		case Assistant:
-			msgs = append(msgs, openai.AssistantMessage(m.Content))
+			msgs = append(msgs, assistantParams(m.Parts)...)
 		}
 	}
 	return msgs
+}
+
+func userParam(parts []Part) openai.ChatCompletionMessageParamUnion {
+	var content []openai.ChatCompletionContentPartUnionParam
+	for _, p := range parts {
+		switch p := p.(type) {
+		case Text:
+			content = append(content, openai.TextContentPart(p.Text))
+		case File:
+			if strings.HasPrefix(p.MediaType, "image/") {
+				content = append(content, openai.ImageContentPart(openai.ChatCompletionContentPartImageImageURLParam{URL: p.URL}))
+			} else {
+				content = append(content, openai.FileContentPart(openai.ChatCompletionContentPartFileFileParam{
+					FileData: openai.String(p.URL),
+					Filename: openai.String(p.Filename),
+				}))
+			}
+		}
+	}
+	return openai.UserMessage(content)
+}
+
+func assistantParams(parts []Part) []openai.ChatCompletionMessageParamUnion {
+	var out []openai.ChatCompletionMessageParamUnion
+	var text strings.Builder
+	var uses []ToolUse
+	flush := func() {
+		if text.Len() == 0 && len(uses) == 0 {
+			return
+		}
+		msg := openai.ChatCompletionAssistantMessageParam{}
+		if text.Len() > 0 {
+			msg.Content.OfString = openai.String(text.String())
+		}
+		for _, u := range uses {
+			args := string(u.Input)
+			if args == "" {
+				args = "{}"
+			}
+			msg.ToolCalls = append(msg.ToolCalls, openai.ChatCompletionMessageToolCallUnionParam{
+				OfFunction: &openai.ChatCompletionMessageFunctionToolCallParam{
+					ID:       u.CallID,
+					Function: openai.ChatCompletionMessageFunctionToolCallFunctionParam{Name: u.Name, Arguments: args},
+				},
+			})
+		}
+		out = append(out, openai.ChatCompletionMessageParamUnion{OfAssistant: &msg})
+		for _, u := range uses {
+			switch r := u.Result.(type) {
+			case ToolOutput:
+				out = append(out, openai.ToolMessage(string(r.JSON), u.CallID))
+			case ToolError:
+				out = append(out, openai.ToolMessage(errorJSON(r.Text), u.CallID))
+			}
+		}
+		text.Reset()
+		uses = nil
+	}
+	for _, p := range parts {
+		switch p := p.(type) {
+		case StepBoundary:
+			flush()
+		case Text:
+			text.WriteString(p.Text)
+		case ToolUse:
+			if p.Result != nil {
+				uses = append(uses, p)
+			}
+		}
+	}
+	flush()
+	return out
 }

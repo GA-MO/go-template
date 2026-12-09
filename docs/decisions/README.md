@@ -15,3 +15,4 @@ One file per decision. Each says what was chosen, what was rejected, and the evi
 | [0009](0009-supply-chain.md) | Supply chain checks and the 7-day hold |
 | [0010](0010-slog.md) | `log/slog` for logs |
 | [0011](0011-api-tokens-and-rate-limit.md) | Static API tokens and an in-memory rate limit for `/chat`, no user login |
+| [0012](0012-ai-sdk-ui-message-stream.md) | `POST /chat` speaks the AI SDK UI message stream, the same as the bun template |

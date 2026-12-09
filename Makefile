@@ -3,7 +3,7 @@ PROBE := internal/note/zz_layer_probe.go
 
 .NOTPARALLEL:
 
-.PHONY: dev build test lint fmt check check\:latest openapi sqlc migration verify vuln drift layers
+.PHONY: dev build test lint fmt check check\:latest openapi sqlc migration verify vuln drift layers contract fixtures
 
 dev:
 	go run ./cmd/dev
@@ -54,7 +54,15 @@ layers:
 		echo "$$out"; echo "layers: depguard did not block huma in internal/note. Check the huma-stays-in-http rule in .golangci.yml"; exit 1; \
 	fi
 
-check: verify lint layers drift test vuln
+contract:
+	@command -v bun >/dev/null || (echo "contract: install bun (https://bun.sh). It runs the AI SDK against POST /chat." && exit 1)
+	cd tools/uistream && bun install --frozen-lockfile && bun fixtures.ts --check
+	REQUIRE_AI_SDK=1 go test -count=1 -run 'TestUseChatReadsTheStream|TestChatStreamMatchesTheAISDKFixtures' ./internal/http/
+
+fixtures:
+	cd tools/uistream && bun install --frozen-lockfile && bun fixtures.ts
+
+check: verify lint layers drift test contract vuln
 
 check\:latest:
 	cd tools && go run ./checklatest -root .. -readme ../README.md

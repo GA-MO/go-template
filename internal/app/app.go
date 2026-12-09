@@ -42,7 +42,7 @@ func Run(ctx context.Context, getenv func(string) string, stdout io.Writer) erro
 		logger.Warn("API_TOKENS is empty, POST /chat accepts requests without a token. Production refuses to start like this.")
 	}
 	if cfg.AI.APIKey != "" {
-		deps.Chat = chat.New(cfg.AI, notes)
+		deps.Chat = chat.New(cfg.AI, notes, logger)
 	} else {
 		logger.Warn("AI_API_KEY is empty, POST /chat answers 503")
 	}

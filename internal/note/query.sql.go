@@ -11,6 +11,18 @@ import (
 	"uuid"
 )
 
+const countSearchNotes = `-- name: CountSearchNotes :one
+select count(*) from notes
+where strpos(lower(title || ' ' || body), lower($1::text)) > 0
+`
+
+func (q *Queries) CountSearchNotes(ctx context.Context, query string) (int64, error) {
+	row := q.db.QueryRow(ctx, countSearchNotes, query)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const createNote = `-- name: CreateNote :one
 insert into notes (title, body)
 values ($1, $2)

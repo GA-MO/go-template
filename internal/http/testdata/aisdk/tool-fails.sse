@@ -1,0 +1,40 @@
+cache-control: no-cache
+connection: keep-alive
+content-type: text/event-stream
+x-accel-buffering: no
+x-vercel-ai-ui-message-stream: v1
+
+data: {"type":"start"}
+
+data: {"type":"start-step"}
+
+data: {"type":"tool-input-start","toolCallId":"call-1","toolName":"searchNotes"}
+
+data: {"type":"tool-input-delta","toolCallId":"call-1","inputTextDelta":"{\"query\""}
+
+data: {"type":"tool-input-delta","toolCallId":"call-1","inputTextDelta":":\"fail\"}"}
+
+data: {"type":"tool-input-available","toolCallId":"call-1","toolName":"searchNotes","input":{"query":"fail","limit":5}}
+
+data: {"type":"tool-output-error","toolCallId":"call-1","errorText":"The assistant hit an error. Try again."}
+
+data: {"type":"finish-step"}
+
+data: {"type":"start-step"}
+
+data: {"type":"text-start","id":"t1"}
+
+data: {"type":"text-delta","id":"t1","delta":"You need "}
+
+data: {"type":"text-delta","id":"t1","delta":"milk "}
+
+data: {"type":"text-delta","id":"t1","delta":"and eggs."}
+
+data: {"type":"text-end","id":"t1"}
+
+data: {"type":"finish-step"}
+
+data: {"type":"finish","finishReason":"stop"}
+
+data: [DONE]
+
