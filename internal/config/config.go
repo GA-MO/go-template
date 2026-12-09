@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"unicode"
 )
 
 type Env string
@@ -23,16 +24,22 @@ type AI struct {
 }
 
 type Config struct {
-	Env         Env
-	Port        int
-	DatabaseURL string
-	LogLevel    slog.Level
-	AI          AI
+	Env           Env
+	Port          int
+	DatabaseURL   string
+	LogLevel      slog.Level
+	AI            AI
+	APITokens     []string
+	ChatRateLimit int
 }
 
 const (
 	DefaultAIBaseURL = "https://openrouter.ai/api/v1"
 	DefaultAIModel   = "anthropic/claude-haiku-5.5"
+
+	DefaultChatRateLimit = 10
+	MaxChatRateLimit     = 10000
+	MinAPITokenLength    = 16
 )
 
 func Parse(getenv func(string) string) (Config, error) {
@@ -78,10 +85,44 @@ func Parse(getenv func(string) string) (Config, error) {
 		errs = append(errs, fmt.Errorf("AI_BASE_URL %w", err))
 	}
 
+	cfg.APITokens, err = parseTokens(getenv("API_TOKENS"))
+	if err != nil {
+		errs = append(errs, err)
+	} else if len(cfg.APITokens) == 0 && cfg.Env == Production {
+		errs = append(errs, errors.New("API_TOKENS is required in production: a comma-separated list of tokens, for example from openssl rand -hex 32"))
+	}
+
+	rateLimit, err := strconv.Atoi(get("CHAT_RATE_LIMIT", strconv.Itoa(DefaultChatRateLimit)))
+	if err != nil || rateLimit < 1 || rateLimit > MaxChatRateLimit {
+		errs = append(errs, fmt.Errorf("CHAT_RATE_LIMIT must be a whole number of requests per minute from 1 to %d, got %q", MaxChatRateLimit, getenv("CHAT_RATE_LIMIT")))
+	}
+	cfg.ChatRateLimit = rateLimit
+
 	if err := errors.Join(errs...); err != nil {
 		return Config{}, fmt.Errorf("invalid environment:\n%w", err)
 	}
 	return cfg, nil
+}
+
+func parseTokens(raw string) ([]string, error) {
+	var tokens []string
+	seen := map[string]bool{}
+	for i, t := range strings.Split(raw, ",") {
+		t = strings.TrimSpace(t)
+		switch {
+		case t == "":
+			continue
+		case strings.ContainsFunc(t, func(r rune) bool { return r > unicode.MaxASCII || !unicode.IsGraphic(r) || unicode.IsSpace(r) }):
+			return nil, fmt.Errorf("API_TOKENS entry %d must be printable ASCII with no spaces", i+1)
+		case len(t) < MinAPITokenLength:
+			return nil, fmt.Errorf("API_TOKENS entry %d is shorter than %d characters, generate one with openssl rand -hex 32", i+1, MinAPITokenLength)
+		case seen[t]:
+			continue
+		}
+		seen[t] = true
+		tokens = append(tokens, t)
+	}
+	return tokens, nil
 }
 
 func checkURL(raw string, schemes ...string) error {

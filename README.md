@@ -34,7 +34,7 @@ On Linux use `sed -i` without `''`. Then rename the API title in `internal/http/
 make dev
 ```
 
-`make dev` starts an embedded Postgres (data in `.data/postgres`) and, when `AI_API_KEY` is empty, a fake AI model that streams a scripted answer at no cost. Set `DATABASE_URL` or `AI_API_KEY` to use real ones. API docs: http://localhost:8080/docs (development only).
+`make dev` starts an embedded Postgres (data in `.data/postgres`) and, when `AI_API_KEY` is empty, a fake AI model that streams a scripted answer at no cost. Set `DATABASE_URL` or `AI_API_KEY` to use real ones. API docs: http://localhost:8080/docs (development only). With `API_TOKENS` unset, `make dev` lets `POST /chat` through without a token and logs a warning; set it to try the production behaviour.
 
 ```sh
 curl -s localhost:8080/notes -H 'content-type: application/json' -d '{"title":"Groceries","body":"milk"}'
@@ -73,10 +73,12 @@ Bad input returns RFC 9457 problem details:
 | `AI_API_KEY` | empty | Empty makes `POST /chat` answer 503 |
 | `AI_BASE_URL` | `https://openrouter.ai/api/v1` | Any OpenAI-compatible API |
 | `AI_MODEL` | `anthropic/claude-haiku-5.5` | |
+| `API_TOKENS` | empty | Comma-separated tokens for `Authorization: Bearer <token>`. Required in production. Generate one with `openssl rand -hex 32` |
+| `CHAT_RATE_LIMIT` | `10` | `POST /chat` requests per minute per token. Over it: 429 with `Retry-After` |
 
 ## Before production
 
-`POST /chat` spends your AI key on every request and the template ships no authentication or rate limit. Add both (middleware in `internal/http`) before you set `AI_API_KEY` on a public server.
+`POST /chat` needs a token from `API_TOKENS` and allows `CHAT_RATE_LIMIT` requests per minute per token. Production refuses to start without tokens. The limit lives in memory, so it holds for one instance only. Before you run two or more, move it to Redis or your gateway. Keep tokens on servers: a browser app calls its own backend, which adds the token. Why, and what the template leaves out (user login): [ADR 0011](docs/decisions/0011-api-tokens-and-rate-limit.md).
 
 ## Frontend types
 

@@ -27,6 +27,7 @@ Go 1.27 HTTP API template: Huma v2 on `net/http`, Postgres through pgx + sqlc + 
 - Features never import Huma or `internal/http`. depguard fails the lint if they do, and `make layers` proves that rule still fires.
 - Declare an interface in the package that uses it, only when it has a second implementation or crosses a feature boundary (`chat.NoteSearcher`). No mocks: tests run against real Postgres with `pgtest` and fake servers such as `aifake`.
 - Validate input at the boundary (Huma tags and `Resolve` in `internal/http`, `config.Parse` for env). Inside, trust the types.
+- Protect a route with `guard.protect(api, &op, perMinute)` before registering it (see `registerChat`). It enforces `API_TOKENS`, rate-limits per token, and documents both in the OpenAPI file.
 - Unknown errors become a 500 through `internalError`, which logs the cause and hides it from the client. Never return a raw error from a handler: Huma would put its text in the response.
 - No comments in code. Names and tests carry the meaning. Generated files and directives (`//go:build`, `//go:embed`, goose annotations) are the exception.
 - JSON field names are camelCase so the generated TypeScript types read naturally.

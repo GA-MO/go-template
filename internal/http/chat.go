@@ -56,7 +56,7 @@ type errorEvent struct {
 	Message string `json:"message"`
 }
 
-func registerChat(api huma.API, deps Deps) {
+func registerChat(api huma.API, deps Deps, guard *tokenGuard) {
 	op := huma.Operation{
 		OperationID: "chat",
 		Method:      http.MethodPost,
@@ -73,6 +73,7 @@ func registerChat(api huma.API, deps Deps) {
 			next(ctx)
 		}},
 	}
+	guard.protect(api, &op, deps.ChatRateLimit)
 	events := map[string]any{
 		"delta": deltaEvent{},
 		"tool":  toolEvent{},

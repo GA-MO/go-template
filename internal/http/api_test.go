@@ -27,15 +27,18 @@ type server struct {
 	url string
 }
 
-func newServer(t *testing.T, env config.Env, withChat bool) *server {
+func newServer(t *testing.T, env config.Env, withChat bool, options ...func(*apihttp.Deps)) *server {
 	t.Helper()
 	pool := pgtest.Pool(t)
 	notes := note.NewService(pool)
-	deps := apihttp.Deps{Logger: slog.New(slog.DiscardHandler), DB: pool, Notes: notes}
+	deps := apihttp.Deps{Logger: slog.New(slog.DiscardHandler), DB: pool, Notes: notes, ChatRateLimit: config.DefaultChatRateLimit}
 	if withChat {
 		fake := httptest.NewServer(&aifake.Server{})
 		t.Cleanup(fake.Close)
 		deps.Chat = chat.New(config.AI{BaseURL: fake.URL + "/v1", APIKey: "test", Model: "fake"}, notes)
+	}
+	for _, o := range options {
+		o(&deps)
 	}
 	srv := httptest.NewServer(apihttp.NewHandler(env, deps))
 	t.Cleanup(srv.Close)
@@ -45,10 +48,11 @@ func newServer(t *testing.T, env config.Env, withChat bool) *server {
 type response struct {
 	status      int
 	contentType string
+	header      http.Header
 	body        []byte
 }
 
-func (s *server) do(method, path, body string) response {
+func (s *server) do(method, path, body string, headers ...string) response {
 	s.t.Helper()
 	req, err := http.NewRequestWithContext(context.Background(), method, s.url+path, strings.NewReader(body))
 	if err != nil {
@@ -56,6 +60,9 @@ func (s *server) do(method, path, body string) response {
 	}
 	if body != "" {
 		req.Header.Set("Content-Type", "application/json")
+	}
+	for i := 0; i+1 < len(headers); i += 2 {
+		req.Header.Set(headers[i], headers[i+1])
 	}
 	res, err := http.DefaultClient.Do(req)
 	if err != nil {
@@ -66,7 +73,7 @@ func (s *server) do(method, path, body string) response {
 	if err != nil {
 		s.t.Fatal(err)
 	}
-	return response{status: res.StatusCode, contentType: res.Header.Get("Content-Type"), body: b}
+	return response{status: res.StatusCode, contentType: res.Header.Get("Content-Type"), header: res.Header, body: b}
 }
 
 func decode[T any](t *testing.T, r response) T {

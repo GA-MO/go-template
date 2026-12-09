@@ -37,7 +37,10 @@ func Run(ctx context.Context, getenv func(string) string, stdout io.Writer) erro
 	logger.Info("database ready", "migrations_applied", applied)
 
 	notes := note.NewService(pool)
-	deps := apihttp.Deps{Logger: logger, DB: pool, Notes: notes}
+	deps := apihttp.Deps{Logger: logger, DB: pool, Notes: notes, APITokens: cfg.APITokens, ChatRateLimit: cfg.ChatRateLimit}
+	if len(cfg.APITokens) == 0 {
+		logger.Warn("API_TOKENS is empty, POST /chat accepts requests without a token. Production refuses to start like this.")
+	}
 	if cfg.AI.APIKey != "" {
 		deps.Chat = chat.New(cfg.AI, notes)
 	} else {

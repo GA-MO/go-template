@@ -19,10 +19,13 @@ type Pinger interface {
 }
 
 type Deps struct {
-	Logger *slog.Logger
-	DB     Pinger
-	Notes  *note.Service
-	Chat   *chat.Client
+	Logger        *slog.Logger
+	DB            Pinger
+	Notes         *note.Service
+	Chat          *chat.Client
+	APITokens     []string
+	ChatRateLimit int
+	Now           func() time.Time
 }
 
 func NewHandler(env config.Env, deps Deps) http.Handler {
@@ -34,7 +37,7 @@ func NewHandler(env config.Env, deps Deps) http.Handler {
 
 func SpecYAML() ([]byte, error) {
 	api := humago.New(http.NewServeMux(), newConfig(config.Production))
-	register(api, Deps{})
+	register(api, Deps{ChatRateLimit: config.DefaultChatRateLimit})
 	return api.OpenAPI().YAML()
 }
 
@@ -45,6 +48,9 @@ func init() {
 func newConfig(env config.Env) huma.Config {
 	cfg := huma.DefaultConfig("go-template API", "0.1.0")
 	cfg.CreateHooks = nil
+	cfg.Components.SecuritySchemes = map[string]*huma.SecurityScheme{
+		bearerScheme: {Type: "http", Scheme: "bearer", Description: "One of the tokens listed in the API_TOKENS environment variable."},
+	}
 	if env != config.Development {
 		cfg.DocsPath = ""
 		cfg.OpenAPIPath = ""
@@ -54,9 +60,11 @@ func newConfig(env config.Env) huma.Config {
 }
 
 func register(api huma.API, deps Deps) {
+	oapi := api.OpenAPI()
+	oapi.OnAddOperation = append(oapi.OnAddOperation, documentRetryAfter)
 	registerHealth(api, deps)
 	registerNotes(api, deps)
-	registerChat(api, deps)
+	registerChat(api, deps, newTokenGuard(deps.APITokens, deps.Now))
 }
 
 func internalError(ctx context.Context, logger *slog.Logger, err error) error {
