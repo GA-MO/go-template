@@ -33,6 +33,7 @@ Go 1.27 HTTP API template: Huma v2 on `net/http`, Postgres through pgx + sqlc + 
 - No comments in code. Names and tests carry the meaning. Generated files and directives (`//go:build`, `//go:embed`, goose annotations) are the exception.
 - JSON field names are camelCase so the generated TypeScript types read naturally.
 - `POST /chat` speaks the AI SDK UI message stream (ADR 0012). Any change to its request or stream must keep `make contract` green; never hand-edit `internal/http/testdata/aisdk`.
+- A change to a flow, an entity or a boundary updates `docs/design.md` in the same commit.
 - Conventions for names and tests: `docs/conventions.md`.
 
 ## Commands
