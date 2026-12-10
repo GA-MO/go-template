@@ -29,6 +29,8 @@ make check
 
 On Linux use `sed -i` without `''`. Then rename the API title in `internal/http/api.go` (`huma.DefaultConfig("go-template API", ...)`), run `make openapi`, and replace the `note` example with your first feature (`.claude/skills/add-feature/SKILL.md`). Keep `note` until your own feature has tests: it is the reference for every pattern.
 
+Before you write code, fill in the Goals and the Users and success sections of [`docs/design.md`](docs/design.md).
+
 ## Run it
 
 ```sh

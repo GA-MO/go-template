@@ -21,6 +21,7 @@ Go 1.27 HTTP API template: Huma v2 on `net/http`, Postgres through pgx + sqlc + 
 | `api/openapi.yaml` | Generated contract for the frontend. Commit it. |
 | `tools/` | Separate module that pins golangci-lint, sqlc, goose, govulncheck and `checklatest`. |
 | `tools/uistream` | Bun project pinning the AI SDK the bun template uses. `make contract` runs its `Chat` against `POST /chat`; `make fixtures` records `internal/http/testdata/aisdk`. |
+| `docs/design.md` | What the product is, who it is for and how it works. |
 | `docs/decisions` | Why each library and pattern was chosen. Read before swapping one. |
 
 ## Rules
